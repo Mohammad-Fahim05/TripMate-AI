@@ -1,7 +1,7 @@
 # TripMate AI — Implementation Phase Tracker
 
 > **Synchronization Note:** Kept identical with [../PHASE_TRACKER.md](../PHASE_TRACKER.md).  
-> **Current Project State:** Phases 0, 1, 2, 3, and 4 **`COMPLETED`** and verified. Waiting for owner approval before starting **Phase 5**.
+> **Current Project State:** Phases 0, 1, 2, 3, 4, and 5 **`COMPLETED`** and verified. Waiting for owner approval before starting **Phase 6**.
 
 ---
 
@@ -135,22 +135,25 @@ Push-Location frontend; npm run lint; npm run typecheck; npm test; npm run build
 
 ---
 
-## Phase 5 — Trip Planning & Session API Endpoints
-**Status:** `NOT_STARTED`
+## Phase 5 — Full Job & Plan Management APIs + Cross-Session Ownership Hardening
+**Status:** `COMPLETED`
 
 ### Tasks
-- [ ] Implement `POST /api/v1/trips/plan` invoking LangGraph (`session_id = thread_id`) + SQLite persistence
-- [ ] Implement `GET /api/v1/sessions` and `GET /api/v1/sessions/{session_id}`
-- [ ] Implement `GET /api/v1/destinations` serving the 8 seeded Indian cities
-- [ ] Write FastAPI integration tests covering valid plans and structured `4xx` error handling
+- [x] Implement `GET /api/v1/plans` and `GET /api/v1/sessions/current/plans` listing all saved `trip_plans` for the active session ordered newest first
+- [x] Harden `get_owned_plan` and `get_owned_job` enforcing strict cross-session ownership (`403`/`404`) across all job and plan endpoints
+- [x] Implement `PATCH /api/v1/plans/{plan_id}/days/{day_number}/activities` for editing/removing day activities with `data/attractions/` grounding, overlap/closed-day validation, and full Python `Decimal` `BudgetSummary` recalculation
+- [x] Implement `POST /api/v1/plans/{plan_id}/days/{day_number}/regenerate` regenerating a single day via Itinerary Agent + deterministic validator while preserving other days and recalculating `BudgetSummary`
+- [x] Enrich `GET /api/v1/jobs/{job_id}` with `progress_metadata`, `revision_count`, `total_duration_ms`, `guardrail_audit`, and real `agent_events` timings
+- [x] Write integration tests (`tests/integration/test_phase5_plan_management.py`) verifying listing, editing, removing, single-day regeneration, and cross-session denial
 
 ### Acceptance Criteria
-- OpenAPI schema generates cleanly with typed contracts
-- Invalid inputs return structured `4xx` errors with `request_id`
+- Session history restores newest-first plans and blocks cross-session reads/writes (`403`/`404`)
+- Editing/removing activities or regenerating a single day keeps `Decimal` `BudgetSummary` 100% consistent
 
 ### Verification Commands
 ```powershell
-.\.venv\Scripts\pytest.exe -c backend\pyproject.toml tests/integration/test_api_endpoints.py -v
+.\.venv\Scripts\pytest.exe -c backend\pyproject.toml -v
+Push-Location frontend; npm run lint; npm run typecheck; npm test; npm run build; npm run test:e2e; Pop-Location
 ```
 
 ---

@@ -1,13 +1,14 @@
 """Pydantic v2 schemas for destinations, planning jobs, and trip plans."""
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.agents import FinalTripPlanPayload
 from app.schemas.catalog import Provenance
-from app.schemas.trip import BudgetSummary
+from app.schemas.trip import BudgetSummary, FeasibilityStatus
 
 
 class DestinationSummary(BaseModel):
@@ -60,6 +61,59 @@ class AgentEventItem(BaseModel):
     guardrail_violations: list[str]
     metadata: dict[str, Any]
     created_at: datetime
+
+
+class TripPlanSummaryItem(BaseModel):
+    """Compact summary item returned when listing a session's saved trip plans."""
+
+    id: str
+    session_id: str
+    job_id: str | None
+    origin_city_id: str
+    origin_city_name: str
+    destination_city_id: str
+    destination_city_name: str
+    start_date: str
+    end_date: str
+    num_travelers: int
+    requested_budget_inr: Decimal
+    estimated_minimum_total_inr: Decimal
+    feasibility_status: FeasibilityStatus
+    provenance: Provenance
+    created_at: datetime
+
+
+class DayActivityEditItem(BaseModel):
+    """Single activity item submitted when editing a trip day's schedule."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    attraction_record_id: str = Field(min_length=1)
+    start_hour: int = Field(ge=6, le=21)
+    end_hour: int = Field(ge=7, le=22)
+    activity_note: str = Field(default="", max_length=300)
+
+    @model_validator(mode="after")
+    def validate_hours(self) -> "DayActivityEditItem":
+        if self.end_hour <= self.start_hour:
+            raise ValueError("end_hour must be strictly greater than start_hour")
+        return self
+
+
+class DayActivitiesUpdateRequest(BaseModel):
+    """Payload for PATCH /api/v1/plans/{plan_id}/days/{day_number}/activities."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    activities: list[DayActivityEditItem] = Field(default_factory=list, max_length=12)
+
+
+class DayRegenerateRequest(BaseModel):
+    """Optional payload for POST /api/v1/plans/{plan_id}/days/{day_number}/regenerate."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    notes: str = ""
 
 
 class TripPlanDetailResponse(BaseModel):

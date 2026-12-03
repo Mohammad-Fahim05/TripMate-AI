@@ -11,7 +11,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import Settings, get_settings
 from app.core.security import ensure_utc, generate_random_token, hash_session_token
 from app.db.session import get_db
-from app.models.entities import AgentEventModel, PlanningJobModel, SessionModel, utc_now
+from app.models.entities import (
+    AgentEventModel,
+    PlanningJobModel,
+    SessionModel,
+    TripPlanModel,
+    utc_now,
+)
 
 logger = logging.getLogger("tripmate.sessions")
 
@@ -85,6 +91,22 @@ def get_owned_job(db: Session, job_id: str, session_id: str) -> PlanningJobModel
             detail="Access denied: job belongs to a different session.",
         )
     return job
+
+
+def get_owned_plan(db: Session, plan_id: str, session_id: str) -> TripPlanModel:
+    """Fetch a trip plan and enforce strict cross-session ownership."""
+    plan = db.query(TripPlanModel).filter(TripPlanModel.id == plan_id).one_or_none()
+    if plan is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Trip plan '{plan_id}' not found.",
+        )
+    if plan.session_id != session_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: plan belongs to a different session.",
+        )
+    return plan
 
 
 def recover_stale_jobs(session_factory: sessionmaker[Session]) -> int:

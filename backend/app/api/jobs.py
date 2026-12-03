@@ -1,7 +1,8 @@
-"""Session-scoped planning job endpoints."""
+"""Session-scoped planning job endpoints with full progress and audit telemetry."""
 
 import json
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
@@ -10,6 +11,7 @@ from app.db.session import get_db
 from app.models.entities import AgentEventModel, PlanningJobModel, SessionModel, utc_now
 from app.schemas.plans import AgentEventItem
 from app.schemas.session import (
+    GuardrailAuditEntry,
     PlanningJobCreateRequest,
     PlanningJobResponse,
     PlanningJobUpdateRequest,
@@ -20,8 +22,10 @@ router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
 
 
 def _to_response(job: PlanningJobModel, db: Session) -> PlanningJobResponse:
-    meta = json.loads(job.progress_metadata_json or "{}")
-    plan_id = meta.get("plan_id") if isinstance(meta, dict) else None
+    parsed_meta: Any = json.loads(job.progress_metadata_json or "{}")
+    progress_metadata: dict[str, Any] = parsed_meta if isinstance(parsed_meta, dict) else {}
+    plan_id = progress_metadata.get("plan_id")
+
     event_rows = (
         db.query(AgentEventModel)
         .filter(AgentEventModel.job_id == job.id)
@@ -41,6 +45,21 @@ def _to_response(job: PlanningJobModel, db: Session) -> PlanningJobResponse:
         )
         for e in event_rows
     ]
+
+    revision_count = sum(max(0, e.attempt - 1) for e in events)
+    total_duration_ms = sum(e.duration_ms for e in events)
+    guardrail_audit = [
+        GuardrailAuditEntry(
+            agent_name=e.agent_name,
+            step_status=e.step_status,
+            attempt=e.attempt,
+            violations=e.guardrail_violations,
+            created_at=e.created_at,
+        )
+        for e in events
+        if e.guardrail_violations or e.step_status not in {"passed", "started"}
+    ]
+
     return PlanningJobResponse(
         id=job.id,
         session_id=job.session_id,
@@ -48,6 +67,10 @@ def _to_response(job: PlanningJobModel, db: Session) -> PlanningJobResponse:
         progress_percent=job.progress_percent,
         current_step=job.current_step,
         plan_id=str(plan_id) if isinstance(plan_id, str) else None,
+        progress_metadata=progress_metadata,
+        revision_count=revision_count,
+        total_duration_ms=total_duration_ms,
+        guardrail_audit=guardrail_audit,
         error_message=job.error_message,
         events=events,
         created_at=job.created_at,

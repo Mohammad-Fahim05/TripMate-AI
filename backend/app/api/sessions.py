@@ -1,4 +1,4 @@
-"""Session and CSRF endpoints."""
+"""Session, CSRF, and session-history endpoints."""
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.orm import Session
@@ -7,7 +7,9 @@ from app.core.config import Settings, get_settings
 from app.core.security import generate_random_token
 from app.db.session import get_db
 from app.models.entities import SessionModel
+from app.schemas.plans import TripPlanSummaryItem
 from app.schemas.session import CsrfTokenResponse, SessionInfoResponse
+from app.services.planning_service import list_session_plans
 from app.services.session_service import create_anonymous_session, get_current_session
 
 router = APIRouter(prefix="/api/v1", tags=["sessions"])
@@ -91,6 +93,19 @@ def read_current_session(
         expires_at=current_session.expires_at,
         created_at=current_session.created_at,
     )
+
+
+@router.get(
+    "/sessions/current/plans",
+    response_model=list[TripPlanSummaryItem],
+    summary="List saved trip plans for current session",
+)
+def read_current_session_plans(
+    db: Session = Depends(get_db),  # noqa: B008
+    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+) -> list[TripPlanSummaryItem]:
+    """Return all saved trip plans belonging to the active anonymous session."""
+    return list_session_plans(db, current_session.id)
 
 
 @router.delete(

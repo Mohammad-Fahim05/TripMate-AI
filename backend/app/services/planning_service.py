@@ -1,19 +1,43 @@
-"""Background trip planning orchestration and SQLite persistence."""
+"""Trip planning orchestration, history listing, editing, and single-day regeneration."""
 
 import json
 import logging
 import threading
+import time
 import uuid
+from datetime import timedelta
+from decimal import Decimal
 from typing import Any
 
-from sqlalchemy.orm import sessionmaker
+from fastapi import HTTPException, status
+from sqlalchemy.orm import Session, sessionmaker
 
-from app.agents.graph import execute_trip_planning_graph
+from app.agents.graph import compute_final_budget_summary, execute_trip_planning_graph
 from app.agents.llm_provider import FakeScenario, build_llm_client
 from app.core.config import Settings
+from app.core.decimal_utils import quantize_inr
 from app.db.checkpointer import CheckpointerManager
+from app.guardrails.input_guardrails import LLMCallBudget
+from app.guardrails.output_verification import (
+    parse_with_schema_retry,
+    sanitize_prose_text,
+    verify_and_render_final_prose,
+)
 from app.models.entities import AgentEventModel, PlanningJobModel, TripPlanModel, utc_now
-from app.schemas.trip import TripProfile
+from app.schemas.agents import (
+    FinalTripPlanPayload,
+    ItineraryDraftOutput,
+    ValidatedActivitySlot,
+    ValidatedItineraryDay,
+)
+from app.schemas.catalog import AttractionRecord
+from app.schemas.plans import (
+    AgentEventItem,
+    DayActivityEditItem,
+    TripPlanDetailResponse,
+    TripPlanSummaryItem,
+)
+from app.schemas.trip import BudgetSummary, TripProfile
 from app.services.catalog_service import TripCatalog
 from app.services.transport_provider import TransportProvider
 
@@ -143,3 +167,418 @@ def run_planning_job(
             db.commit()
     finally:
         db.close()
+
+
+def _profile_from_plan(plan: FinalTripPlanPayload) -> TripProfile:
+    return TripProfile(
+        origin_city_id=plan.origin_city_id,
+        origin_city_name=plan.origin_city_name,
+        destination_city_id=plan.destination_city_id,
+        destination_city_name=plan.destination_city_name,
+        start_date=plan.start_date,
+        end_date=plan.end_date,
+        num_travelers=plan.num_travelers,
+        total_budget_inr=plan.budget_summary.requested_budget_inr,
+        stay_tier=plan.hotel.tier,
+        transport_preference=plan.transport.option.mode,
+        continue_anyway=plan.budget_summary.continue_anyway_acknowledged,
+    )
+
+
+def _recompute_plan_financials(
+    *,
+    plan: FinalTripPlanPayload,
+    catalog: TripCatalog,
+) -> FinalTripPlanPayload:
+    """Recalculate entry fees, BudgetSummary, warnings, and narrative strictly in Decimal."""
+    total_entry = Decimal("0.00")
+    for day in plan.itinerary.days:
+        for slot in day.slots:
+            total_entry = quantize_inr(total_entry + slot.group_entry_fee_inr)
+    plan.itinerary.total_entry_fees_inr = total_entry
+
+    profile = _profile_from_plan(plan)
+    updated_budget = compute_final_budget_summary(
+        profile=profile,
+        transport_plan=plan.transport,
+        hotel_plan=plan.hotel,
+        itinerary_plan=plan.itinerary,
+        catalog=catalog,
+    )
+    plan.budget_summary = updated_budget
+
+    narrative, _hl, _tips, _violations = verify_and_render_final_prose(
+        prose_output=None,
+        budget_summary=updated_budget,
+        profile=profile,
+        allow_live_phrase=plan.transport.option.schedule_provenance == "LIVE",
+    )
+    plan.narrative = narrative
+
+    warnings = list(plan.itinerary.warnings)
+    if updated_budget.warning_message:
+        warnings.append(updated_budget.warning_message)
+    plan.warnings = warnings
+    return plan
+
+
+def build_plan_detail_response(db: Session, plan_row: TripPlanModel) -> TripPlanDetailResponse:
+    """Serialize TripPlanModel + associated AgentEventModel rows."""
+    event_rows = (
+        db.query(AgentEventModel)
+        .filter(AgentEventModel.job_id == plan_row.job_id)
+        .order_by(AgentEventModel.created_at.asc())
+        .all()
+        if plan_row.job_id
+        else []
+    )
+    events = [
+        AgentEventItem(
+            id=e.id,
+            agent_name=e.agent_name,
+            step_status=e.step_status,
+            attempt=e.attempt,
+            duration_ms=e.duration_ms,
+            guardrail_violations=list(json.loads(e.guardrail_violations_json)),
+            metadata=dict(json.loads(e.metadata_json)),
+            created_at=e.created_at,
+        )
+        for e in event_rows
+    ]
+    return TripPlanDetailResponse(
+        id=plan_row.id,
+        session_id=plan_row.session_id,
+        job_id=plan_row.job_id,
+        created_at=plan_row.created_at,
+        plan=FinalTripPlanPayload.model_validate_json(plan_row.itinerary_json),
+        events=events,
+    )
+
+
+def list_session_plans(db: Session, session_id: str) -> list[TripPlanSummaryItem]:
+    """Return all saved trip plans for a session ordered newest first."""
+    rows = (
+        db.query(TripPlanModel)
+        .filter(TripPlanModel.session_id == session_id)
+        .order_by(TripPlanModel.created_at.desc())
+        .all()
+    )
+    summaries: list[TripPlanSummaryItem] = []
+    for row in rows:
+        payload = FinalTripPlanPayload.model_validate_json(row.itinerary_json)
+        budget = BudgetSummary.model_validate_json(row.budget_summary_json)
+        summaries.append(
+            TripPlanSummaryItem(
+                id=row.id,
+                session_id=row.session_id,
+                job_id=row.job_id,
+                origin_city_id=row.origin_city_id,
+                origin_city_name=payload.origin_city_name,
+                destination_city_id=row.destination_city_id,
+                destination_city_name=payload.destination_city_name,
+                start_date=row.start_date,
+                end_date=row.end_date,
+                num_travelers=row.num_travelers,
+                requested_budget_inr=budget.requested_budget_inr,
+                estimated_minimum_total_inr=budget.estimated_minimum_total_inr,
+                feasibility_status=budget.feasibility_status,
+                provenance=budget.provenance,
+                created_at=row.created_at,
+            )
+        )
+    return summaries
+
+
+def _validate_single_day_slots(
+    *,
+    day_number: int,
+    activities: list[DayActivityEditItem],
+    city_attractions: dict[str, AttractionRecord],
+    plan: FinalTripPlanPayload,
+) -> ValidatedItineraryDay:
+    """Validate and build one day's grounded, conflict-free activity slots."""
+    trip_date = plan.start_date + timedelta(days=day_number - 1)
+    weekday = trip_date.strftime("%A")
+
+    slots: list[ValidatedActivitySlot] = []
+    errors: list[str] = []
+
+    for item in activities:
+        attraction = city_attractions.get(item.attraction_record_id)
+        if attraction is None:
+            errors.append(
+                f"Unknown or out-of-city attraction_record_id '{item.attraction_record_id}'."
+            )
+            continue
+
+        if weekday in attraction.closed_days:
+            errors.append(f"{attraction.name} is closed on {weekday}.")
+            continue
+
+        raw_note = item.activity_note.strip() or (
+            f"Visit {attraction.name} ({attraction.neighborhood})."
+        )
+        cleaned_note, _ = sanitize_prose_text(raw_note)
+        group_fee = quantize_inr(attraction.entry_fee_inr * Decimal(plan.num_travelers))
+
+        slots.append(
+            ValidatedActivitySlot(
+                attraction_record_id=attraction.record_id,
+                name=attraction.name,
+                category=attraction.category,
+                neighborhood=attraction.neighborhood,
+                day_number=day_number,
+                trip_date=trip_date,
+                start_hour=item.start_hour,
+                end_hour=item.end_hour,
+                entry_fee_per_person_inr=attraction.entry_fee_inr,
+                group_entry_fee_inr=group_fee,
+                latitude=attraction.latitude,
+                longitude=attraction.longitude,
+                provenance=attraction.provenance,
+                activity_note=cleaned_note,
+            )
+        )
+
+    slots.sort(key=lambda s: (s.start_hour, s.end_hour))
+    for prev, nxt in zip(slots, slots[1:], strict=False):
+        if prev.end_hour > nxt.start_hour:
+            errors.append(
+                f"Overlapping activities on day {day_number}: {prev.name} and {nxt.name}."
+            )
+
+    if errors:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "itinerary_validation_error",
+                "message": "; ".join(errors),
+                "errors": errors,
+            },
+        )
+
+    return ValidatedItineraryDay(
+        day_number=day_number,
+        trip_date=trip_date,
+        weekday=weekday,
+        slots=slots,
+    )
+
+
+def update_day_activities(
+    *,
+    db: Session,
+    plan_row: TripPlanModel,
+    day_number: int,
+    activities: list[DayActivityEditItem],
+    catalog: TripCatalog,
+) -> TripPlanDetailResponse:
+    """Replace activities on one day, re-validate grounding, and recalculate Decimal budget."""
+    plan = FinalTripPlanPayload.model_validate_json(plan_row.itinerary_json)
+    if day_number < 1 or day_number > len(plan.itinerary.days):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "invalid_day_number",
+                "message": f"day_number must be between 1 and {len(plan.itinerary.days)}.",
+            },
+        )
+
+    city_attractions = {
+        a.record_id: a for a in catalog.attractions if a.city_id == plan.destination_city_id
+    }
+    updated_day = _validate_single_day_slots(
+        day_number=day_number,
+        activities=activities,
+        city_attractions=city_attractions,
+        plan=plan,
+    )
+
+    plan.itinerary.days[day_number - 1] = updated_day
+    plan = _recompute_plan_financials(plan=plan, catalog=catalog)
+
+    plan_row.itinerary_json = plan.model_dump_json()
+    plan_row.budget_summary_json = plan.budget_summary.model_dump_json()
+    plan_row.provenance = plan.budget_summary.provenance
+    db.commit()
+    db.refresh(plan_row)
+    return build_plan_detail_response(db, plan_row)
+
+
+def regenerate_day_itinerary(
+    *,
+    db: Session,
+    plan_row: TripPlanModel,
+    day_number: int,
+    sanitized_notes: str,
+    settings: Settings,
+    catalog: TripCatalog,
+    fake_scenario: FakeScenario = "valid",
+) -> TripPlanDetailResponse:
+    """Regenerate a single day using the Itinerary Agent + validator while preserving other days."""
+    plan = FinalTripPlanPayload.model_validate_json(plan_row.itinerary_json)
+    if day_number < 1 or day_number > len(plan.itinerary.days):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "invalid_day_number",
+                "message": f"day_number must be between 1 and {len(plan.itinerary.days)}.",
+            },
+        )
+
+    city_attractions_list = [
+        a for a in catalog.attractions if a.city_id == plan.destination_city_id
+    ]
+    city_attractions = {a.record_id: a for a in city_attractions_list}
+
+    other_used_ids = {
+        slot.attraction_record_id
+        for d in plan.itinerary.days
+        if d.day_number != day_number
+        for slot in d.slots
+    }
+    preferred_pool = [a for a in city_attractions_list if a.record_id not in other_used_ids]
+    candidate_pool = preferred_pool if preferred_pool else city_attractions_list
+
+    trip_date = plan.start_date + timedelta(days=day_number - 1)
+    weekday = trip_date.strftime("%A")
+
+    llm_client = build_llm_client(settings, fake_scenario=fake_scenario)
+    call_budget = LLMCallBudget(max_calls=settings.max_llm_calls_per_job)
+
+    t0 = time.perf_counter()
+    violations: list[str] = []
+    regenerated_day: ValidatedItineraryDay | None = None
+    attempts_used = 0
+    feedback_acc: str | None = None
+
+    for rev in range(settings.max_itinerary_revisions + 1):
+        attempts_used = rev + 1
+
+        def invoke_regen(
+            retry_feedback: str | None, prior_feedback: str | None = feedback_acc
+        ) -> str:
+            call_budget.consume()
+            return llm_client.generate_json(
+                agent_name="itinerary",
+                system_prompt=(
+                    "You are the Itinerary Agent regenerating one day. Select grounded "
+                    "attraction_record_id values avoiding closed_days and time overlaps."
+                ),
+                user_data={
+                    "destination": plan.destination_city_name,
+                    "days_meta": [
+                        {
+                            "day_number": day_number,
+                            "trip_date": trip_date.isoformat(),
+                            "weekday": weekday,
+                        }
+                    ],
+                    "user_notes": sanitized_notes,
+                    "candidates": [
+                        {
+                            "record_id": a.record_id,
+                            "name": a.name,
+                            "category": a.category,
+                            "neighborhood": a.neighborhood,
+                            "closed_days": a.closed_days,
+                        }
+                        for a in candidate_pool
+                    ],
+                },
+                retry_feedback=retry_feedback or prior_feedback,
+            )
+
+        draft, schema_violations = parse_with_schema_retry(
+            invoke_fn=invoke_regen,
+            schema_cls=ItineraryDraftOutput,
+            max_retries=settings.max_agent_retries,
+        )
+        violations.extend(schema_violations)
+        if draft is None:
+            feedback_acc = "Previous draft could not be parsed as valid JSON."
+            continue
+
+        edit_items = [
+            DayActivityEditItem(
+                attraction_record_id=s.attraction_record_id,
+                start_hour=s.start_hour,
+                end_hour=s.end_hour,
+                activity_note=s.activity_note,
+            )
+            for s in draft.slots
+            if s.day_number == day_number and s.end_hour > s.start_hour
+        ]
+        if not edit_items:
+            violations.append(f"empty_or_invalid_day_slots:rev_{attempts_used}")
+            feedback_acc = f"Include at least one valid activity for day {day_number}."
+            continue
+
+        try:
+            regenerated_day = _validate_single_day_slots(
+                day_number=day_number,
+                activities=edit_items,
+                city_attractions=city_attractions,
+                plan=plan,
+            )
+            break
+        except HTTPException as exc:
+            detail_msg = (
+                exc.detail.get("message") if isinstance(exc.detail, dict) else str(exc.detail)
+            )
+            violations.append(f"day_validation_failed:rev_{attempts_used}")
+            feedback_acc = str(detail_msg)
+
+    if regenerated_day is None:
+        open_pool = [a for a in candidate_pool if weekday not in a.closed_days]
+        if not open_pool:
+            open_pool = [a for a in city_attractions_list if weekday not in a.closed_days]
+        if not open_pool:
+            open_pool = city_attractions_list
+
+        fallback_items = [
+            DayActivityEditItem(
+                attraction_record_id=a.record_id,
+                start_hour=9 if idx == 0 else 14,
+                end_hour=12 if idx == 0 else 17,
+                activity_note=f"Explore {a.name} ({a.neighborhood}).",
+            )
+            for idx, a in enumerate(open_pool[:2])
+        ]
+        regenerated_day = _validate_single_day_slots(
+            day_number=day_number,
+            activities=fallback_items,
+            city_attractions=city_attractions,
+            plan=plan,
+        )
+        violations.append("single_day_deterministic_fallback")
+        plan.itinerary.warnings.append(
+            f"Day {day_number} fell back to deterministic scheduling after validation issues."
+        )
+
+    plan.itinerary.days[day_number - 1] = regenerated_day
+    plan = _recompute_plan_financials(plan=plan, catalog=catalog)
+
+    duration_ms = max(1, int((time.perf_counter() - t0) * 1000))
+    if plan_row.job_id:
+        db.add(
+            AgentEventModel(
+                id=str(uuid.uuid4()),
+                session_id=plan_row.session_id,
+                job_id=plan_row.job_id,
+                agent_name="itinerary_regenerate",
+                step_status="passed" if not violations else "fallback_recovered",
+                attempt=attempts_used,
+                duration_ms=duration_ms,
+                guardrail_violations_json=json.dumps(violations),
+                metadata_json=json.dumps({"day_number": day_number}),
+                created_at=utc_now(),
+            )
+        )
+
+    plan_row.itinerary_json = plan.model_dump_json()
+    plan_row.budget_summary_json = plan.budget_summary.model_dump_json()
+    plan_row.provenance = plan.budget_summary.provenance
+    db.commit()
+    db.refresh(plan_row)
+    return build_plan_detail_response(db, plan_row)

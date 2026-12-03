@@ -64,7 +64,7 @@ class TripGraphState(TypedDict):
     llm_calls_used: Annotated[int, operator.add]
 
 
-def _compute_final_budget_summary(
+def compute_final_budget_summary(
     *,
     profile: TripProfile,
     transport_plan: ValidatedTransportPlan,
@@ -423,7 +423,7 @@ def build_trip_graph(
         hotel_plan = ValidatedHotelPlan.model_validate(state["hotel_plan"])
         itinerary_plan = ValidatedItineraryPlan.model_validate(state["itinerary_plan"])
 
-        budget_summary = _compute_final_budget_summary(
+        budget_summary = compute_final_budget_summary(
             profile=profile,
             transport_plan=transport_plan,
             hotel_plan=hotel_plan,

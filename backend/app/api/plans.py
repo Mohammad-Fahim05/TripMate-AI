@@ -1,36 +1,50 @@
-"""Trip planning and persisted plan retrieval endpoints."""
+"""Trip planning, listing, editing, and single-day regeneration endpoints."""
 
 import json
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.guardrails.input_guardrails import InputGuardrailError, sanitize_and_validate_input
-from app.models.entities import (
-    AgentEventModel,
-    PlanningJobModel,
-    SessionModel,
-    TripPlanModel,
-    utc_now,
-)
-from app.schemas.agents import FinalTripPlanPayload
+from app.models.entities import AgentEventModel, PlanningJobModel, SessionModel, utc_now
 from app.schemas.plans import (
-    AgentEventItem,
+    DayActivitiesUpdateRequest,
+    DayRegenerateRequest,
     TripPlanCreateRequest,
     TripPlanCreateResponse,
     TripPlanDetailResponse,
+    TripPlanSummaryItem,
 )
 from app.services.budget_service import evaluate_budget
 from app.services.catalog_service import TripCatalog
-from app.services.planning_service import run_planning_job
+from app.services.planning_service import (
+    build_plan_detail_response,
+    list_session_plans,
+    regenerate_day_itinerary,
+    run_planning_job,
+    update_day_activities,
+)
 from app.services.request_parser import RequestParseError, parse_trip_request
-from app.services.session_service import get_current_session
+from app.services.session_service import get_current_session, get_owned_plan
 
 router = APIRouter(prefix="/api/v1/plans", tags=["plans"])
+
+
+@router.get(
+    "",
+    response_model=list[TripPlanSummaryItem],
+    summary="List saved trip plans for the active session (newest first)",
+)
+def list_plans(
+    db: Session = Depends(get_db),  # noqa: B008
+    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+) -> list[TripPlanSummaryItem]:
+    """Return all saved trip plans owned by the active anonymous session."""
+    return list_session_plans(db, current_session.id)
 
 
 @router.post(
@@ -161,45 +175,66 @@ def read_trip_plan(
     current_session: SessionModel = Depends(get_current_session),  # noqa: B008
 ) -> TripPlanDetailResponse:
     """Return a persisted TripPlanModel enforcing strict cross-session ownership."""
-    plan_row = db.query(TripPlanModel).filter(TripPlanModel.id == plan_id).one_or_none()
-    if plan_row is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Trip plan '{plan_id}' not found.",
-        )
-    if plan_row.session_id != current_session.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied: plan belongs to a different session.",
-        )
+    plan_row = get_owned_plan(db, plan_id, current_session.id)
+    return build_plan_detail_response(db, plan_row)
 
-    event_rows = (
-        db.query(AgentEventModel)
-        .filter(AgentEventModel.job_id == plan_row.job_id)
-        .order_by(AgentEventModel.created_at.asc())
-        .all()
-        if plan_row.job_id
-        else []
+
+@router.patch(
+    "/{plan_id}/days/{day_number}/activities",
+    response_model=TripPlanDetailResponse,
+    summary="Edit or remove activities on a specific day and recalculate Decimal budget",
+)
+def patch_day_activities(
+    plan_id: str,
+    day_number: int,
+    payload: DayActivitiesUpdateRequest,
+    request: Request,
+    db: Session = Depends(get_db),  # noqa: B008
+    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+) -> TripPlanDetailResponse:
+    """Update a single day's activities, verify grounding, and recompute INR Decimal totals."""
+    plan_row = get_owned_plan(db, plan_id, current_session.id)
+    catalog: TripCatalog = request.app.state.catalog
+    return update_day_activities(
+        db=db,
+        plan_row=plan_row,
+        day_number=day_number,
+        activities=payload.activities,
+        catalog=catalog,
     )
-    events = [
-        AgentEventItem(
-            id=e.id,
-            agent_name=e.agent_name,
-            step_status=e.step_status,
-            attempt=e.attempt,
-            duration_ms=e.duration_ms,
-            guardrail_violations=list(json.loads(e.guardrail_violations_json)),
-            metadata=dict(json.loads(e.metadata_json)),
-            created_at=e.created_at,
-        )
-        for e in event_rows
-    ]
 
-    return TripPlanDetailResponse(
-        id=plan_row.id,
-        session_id=plan_row.session_id,
-        job_id=plan_row.job_id,
-        created_at=plan_row.created_at,
-        plan=FinalTripPlanPayload.model_validate_json(plan_row.itinerary_json),
-        events=events,
+
+@router.post(
+    "/{plan_id}/days/{day_number}/regenerate",
+    response_model=TripPlanDetailResponse,
+    summary="Regenerate a single day's itinerary and recalculate Decimal budget",
+)
+def regenerate_single_day(
+    plan_id: str,
+    day_number: int,
+    request: Request,
+    payload: DayRegenerateRequest | None = Body(default=None),  # noqa: B008
+    db: Session = Depends(get_db),  # noqa: B008
+    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+    settings: Settings = Depends(get_settings),  # noqa: B008
+) -> TripPlanDetailResponse:
+    """Regenerate one day via Itinerary Agent + validator while keeping other days intact."""
+    plan_row = get_owned_plan(db, plan_id, current_session.id)
+    notes = payload.notes if payload is not None else ""
+    try:
+        guardrail_res = sanitize_and_validate_input(notes)
+    except InputGuardrailError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": exc.code, "message": str(exc)},
+        ) from exc
+
+    catalog: TripCatalog = request.app.state.catalog
+    return regenerate_day_itinerary(
+        db=db,
+        plan_row=plan_row,
+        day_number=day_number,
+        sanitized_notes=guardrail_res.sanitized_text,
+        settings=settings,
+        catalog=catalog,
     )

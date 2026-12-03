@@ -43,8 +43,18 @@ class PlanningJobUpdateRequest(BaseModel):
     error_message: str | None = None
 
 
+class GuardrailAuditEntry(BaseModel):
+    """Aggregated guardrail audit entry extracted from agent_events."""
+
+    agent_name: str
+    step_status: str
+    attempt: int
+    violations: list[str]
+    created_at: datetime
+
+
 class PlanningJobResponse(BaseModel):
-    """Serialized planning job record including agent_events telemetry."""
+    """Serialized planning job record with progress metadata, timings, and audit logs."""
 
     id: str
     session_id: str
@@ -52,6 +62,10 @@ class PlanningJobResponse(BaseModel):
     progress_percent: int
     current_step: str | None
     plan_id: str | None = None
+    progress_metadata: dict[str, Any] = Field(default_factory=dict)
+    revision_count: int = 0
+    total_duration_ms: int = 0
+    guardrail_audit: list[GuardrailAuditEntry] = Field(default_factory=list)
     error_message: str | None
     events: list[AgentEventItem] = Field(default_factory=list)
     created_at: datetime
