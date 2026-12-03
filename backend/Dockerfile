@@ -36,13 +36,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
-    && /usr/local/bin/python -m pip install --no-cache-dir --upgrade pip "setuptools>=78.1.1" wheel \
+    && /usr/local/bin/python -m pip install --no-cache-dir --upgrade "pip>=25.0" "setuptools>=78.1.1" "wheel>=0.45.1" \
     && groupadd --system tripmate \
     && useradd --system --gid tripmate --create-home --home-dir /home/tripmate tripmate \
     && mkdir -p /app/backend /app/data /app/storage /data/db /data/backups
 
 COPY --from=builder /opt/venv /opt/venv
-RUN /opt/venv/bin/python -m pip install --no-cache-dir --upgrade pip "setuptools>=78.1.1" wheel
+RUN /opt/venv/bin/python -m pip install --no-cache-dir --upgrade "pip>=25.0" "setuptools>=78.1.1" "wheel>=0.45.1" \
+    && /opt/venv/bin/python -m pip uninstall -y pip \
+    && /usr/local/bin/python -m pip uninstall -y pip \
+    && rm -rf /usr/local/lib/python3.12/ensurepip
 COPY backend/pyproject.toml /app/backend/pyproject.toml
 COPY backend/alembic.ini /app/backend/alembic.ini
 COPY backend/alembic /app/backend/alembic
