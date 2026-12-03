@@ -1,13 +1,29 @@
 """FastAPI application factory and ASGI entrypoint for TripMate AI."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import inspect
 
 from app.api.health import router as health_router
+from app.api.jobs import router as jobs_router
+from app.api.sessions import router as sessions_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
-from app.core.middleware import REQUEST_ID_HEADER, RequestIDMiddleware
+from app.core.middleware import (
+    REQUEST_ID_HEADER,
+    CSRFMiddleware,
+    MaxRequestSizeMiddleware,
+    RateLimitMiddleware,
+    RequestIDMiddleware,
+)
+from app.core.security import SlidingWindowRateLimiter
+from app.db.checkpointer import CheckpointerManager
+from app.db.session import create_session_factory, create_sqlite_engine
+from app.services.session_service import recover_stale_jobs
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -15,16 +31,48 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     resolved_settings = settings or get_settings()
     configure_logging(resolved_settings.log_level)
 
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        engine = create_sqlite_engine(resolved_settings.db_path)
+        session_factory = create_session_factory(engine)
+        checkpointer_manager = CheckpointerManager(resolved_settings.db_path)
+
+        app.state.db_engine = engine
+        app.state.session_factory = session_factory
+        app.state.checkpointer_manager = checkpointer_manager
+        app.state.checkpointer = checkpointer_manager.saver
+
+        if inspect(engine).has_table("planning_jobs"):
+            recover_stale_jobs(session_factory)
+
+        try:
+            yield
+        finally:
+            checkpointer_manager.close()
+            engine.dispose()
+
     application = FastAPI(
         title=resolved_settings.app_name,
         version=resolved_settings.app_version,
         docs_url="/docs",
         redoc_url="/redoc",
+        lifespan=lifespan,
     )
+    application.state.settings = resolved_settings
+    application.state.rate_limiter = SlidingWindowRateLimiter(
+        max_requests=resolved_settings.rate_limit_requests,
+        window_seconds=resolved_settings.rate_limit_window_seconds,
+    )
+    application.dependency_overrides[get_settings] = lambda: resolved_settings
 
     register_exception_handlers(application)
 
-    # RequestIDMiddleware runs inside CORSMiddleware so CORS headers apply to all responses.
+    # Added inner-to-outer (LIFO): CORSMiddleware -> RequestID -> MaxSize -> CSRF -> RateLimit
+    application.add_middleware(RateLimitMiddleware, settings=resolved_settings)
+    application.add_middleware(CSRFMiddleware, settings=resolved_settings)
+    application.add_middleware(
+        MaxRequestSizeMiddleware, max_bytes=resolved_settings.max_request_size_bytes
+    )
     application.add_middleware(RequestIDMiddleware)
     application.add_middleware(
         CORSMiddleware,
@@ -36,6 +84,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     application.include_router(health_router)
+    application.include_router(sessions_router)
+    application.include_router(jobs_router)
     return application
 
 

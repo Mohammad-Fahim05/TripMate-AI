@@ -138,9 +138,7 @@ SEED_CITIES: list[dict[str, Any]] = [
 ]
 
 # Curated stays across all 8 cities (hotel / guest_house / hostel)
-SEED_HOTELS: list[
-    tuple[str, str, str, str, str, str, str, int, float, float, list[str]]
-] = [
+SEED_HOTELS: list[tuple[str, str, str, str, str, str, str, int, float, float, list[str]]] = [
     # Delhi
     (
         "htl_del_01",
@@ -567,9 +565,7 @@ SEED_HOTELS: list[
     ),
 ]
 
-SEED_ATTRACTIONS: list[
-    tuple[str, str, str, str, str, str, str, list[str], float, float]
-] = [
+SEED_ATTRACTIONS: list[tuple[str, str, str, str, str, str, str, list[str], float, float]] = [
     # Delhi
     (
         "att_del_01",

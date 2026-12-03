@@ -22,6 +22,17 @@ class Settings(BaseSettings):
 
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
+    db_path: str = "./storage/tripmate.db"
+
+    session_cookie_name: str = "tripmate_session"
+    csrf_cookie_name: str = "tripmate_csrf"
+    csrf_header_name: str = "X-CSRF-Token"
+    session_ttl_hours: int = 24
+    session_cookie_secure: bool = False
+    max_request_size_bytes: int = 262_144
+    rate_limit_requests: int = 60
+    rate_limit_window_seconds: int = 60
+
     data_mode: Literal["offline_json"] = "offline_json"
     default_currency: Literal["INR"] = "INR"
     llm_provider: Literal["fake", "gemini", "groq", "ollama"] = "fake"
@@ -30,6 +41,13 @@ class Settings(BaseSettings):
     def cors_origin_list(self) -> list[str]:
         """Parse comma-separated CORS origins into a clean list."""
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def sqlalchemy_database_url(self) -> str:
+        """Build SQLite SQLAlchemy URL from db_path."""
+        if self.db_path == ":memory:":
+            return "sqlite:///:memory:"
+        return f"sqlite:///{self.db_path}"
 
 
 @lru_cache

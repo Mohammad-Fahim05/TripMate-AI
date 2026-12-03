@@ -1,7 +1,7 @@
 # TripMate AI — Implementation Phase Tracker
 
 > **Synchronization Note:** Kept identical with [docs/PHASE_TRACKER.md](docs/PHASE_TRACKER.md).  
-> **Current Project State:** Phases 0, 1, and 2 **`COMPLETED`** and verified. Waiting for owner approval before starting **Phase 3**.
+> **Current Project State:** Phases 0, 1, 2, and 3 **`COMPLETED`** and verified. Waiting for owner approval before starting **Phase 4**.
 
 ---
 
@@ -87,23 +87,26 @@ Push-Location frontend; npm test; npm run build; Pop-Location
 
 ---
 
-## Phase 3 — SQLite Persistence & LangGraph Checkpointer
-**Status:** `NOT_STARTED`
+## Phase 3 — SQLite Persistence, Sessions, Security & LangGraph Checkpointer
+**Status:** `COMPLETED`
 
 ### Tasks
-- [ ] Implement SQLAlchemy 2.x + SQLite engine (`WAL` mode, `foreign_keys = ON`) and Alembic migrations (`sessions`, `trip_plans`, `agent_runs`)
-- [ ] Integrate LangGraph SQLite checkpointer where `session_id = thread_id`
-- [ ] Implement repository layer preserving exact `Decimal` precision
-- [ ] Add integration tests against ephemeral SQLite databases
+- [x] Configure SQLAlchemy 2.x + SQLite engine (`DB_PATH`, `WAL` mode, `foreign_keys = ON`, `busy_timeout`) and Alembic (`backend/alembic.ini`, `backend/alembic/env.py`)
+- [x] Create models and initial Alembic migration (`0001_initial_phase3`) for `sessions`, `planning_jobs`, `agent_events`, and `trip_plans`
+- [x] Implement anonymous `HttpOnly` cookie sessions (SHA-256 hashed tokens, expiration enforcement, cross-session ownership checks, `session_id = thread_id`)
+- [x] Implement `CSRFMiddleware` on all mutating routes (`POST`, `PUT`, `PATCH`, `DELETE`), per-session `RateLimitMiddleware`, and `MaxRequestSizeMiddleware`
+- [x] Implement startup `lifespan` stale-job recovery (`pending`/`running` -> `failed` + audit event)
+- [x] Wire `langgraph-checkpoint-sqlite` (`SqliteSaver`) keyed by `session_id = thread_id`
+- [x] Write integration tests verifying migrations, session isolation, expiration, CSRF, rate limits, request size, startup recovery, and checkpointer persistence
 
 ### Acceptance Criteria
-- Alembic migrations apply cleanly to a fresh SQLite DB
-- Sessions, plans, and LangGraph checkpoints round-trip cleanly using `session_id = thread_id`
+- Alembic migrations apply cleanly to a fresh SQLite DB with WAL mode enabled
+- Session A cannot read/modify Session B; expired sessions and missing/invalid CSRF tokens are rejected
+- Rate limits, max request size, stale-job startup recovery, and LangGraph checkpointer persistence pass all tests
 
 ### Verification Commands
 ```powershell
-.\.venv\Scripts\alembic.exe -c backend/alembic.ini upgrade head
-.\.venv\Scripts\pytest.exe -c backend\pyproject.toml tests/integration/test_sqlite_repository.py -v
+.\.venv\Scripts\pytest.exe -c backend\pyproject.toml tests/integration/test_phase3_db_and_checkpointer.py tests/integration/test_phase3_sessions_and_security.py -v
 ```
 
 ---
