@@ -150,6 +150,12 @@ def parse_trip_request(payload: Mapping[str, Any], catalog: TripCatalog) -> Trip
     assert total_budget_inr is not None
 
     try:
+        raw_modes = payload.get("allowed_modes")
+        parsed_modes = (
+            [str(m).strip().lower() for m in raw_modes if str(m).strip()]
+            if isinstance(raw_modes, list)
+            else None
+        )
         return TripProfile(
             origin_city_id=origin_city.city_id,
             origin_city_name=origin_city.name,
@@ -161,6 +167,7 @@ def parse_trip_request(payload: Mapping[str, Any], catalog: TripCatalog) -> Trip
             total_budget_inr=total_budget_inr,
             stay_tier=payload.get("stay_tier", "budget"),
             transport_preference=payload.get("transport_preference", "any"),
+            allowed_modes=parsed_modes,
             pace=payload.get("pace", "balanced"),
             continue_anyway=bool(payload.get("continue_anyway", False)),
             interests=list(payload.get("interests") or []),

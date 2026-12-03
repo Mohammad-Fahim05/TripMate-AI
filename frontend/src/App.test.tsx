@@ -82,6 +82,46 @@ const MOCK_PLAN_DETAIL: TripPlanDetailResponse = {
       },
       rationale: "Grounded train selection.",
     },
+    ranked_transport_options: [
+      {
+        rank: 1,
+        option: {
+          record_id: "trn_del_jai",
+          mode: "train",
+          label: "Ajmer Shatabdi Estimate (CC)",
+          origin_city_id: "delhi",
+          destination_city_id: "jaipur",
+          duration_minutes: 270,
+          one_way_group_fare_inr: "1700.00",
+          round_trip_group_fare_inr: "3400.00",
+          currency: "INR",
+          schedule_provenance: "DEMO",
+          fare_provenance: "ESTIMATE",
+          source_note: "Curated offline estimate",
+        },
+        score: "10000.00",
+        comparison_reason: "Recommended train for 306 km Delhi–Jaipur route",
+      },
+      {
+        rank: 2,
+        option: {
+          record_id: "rate_bus_intercity_delhi_jaipur",
+          mode: "bus",
+          label: "Intercity AC Bus (305.9 km)",
+          origin_city_id: "delhi",
+          destination_city_id: "jaipur",
+          duration_minutes: 407,
+          one_way_group_fare_inr: "670.62",
+          round_trip_group_fare_inr: "1341.24",
+          currency: "INR",
+          schedule_provenance: "ESTIMATE",
+          fare_provenance: "ESTIMATE",
+          source_note: "Curated bus rate",
+        },
+        score: "15333.00",
+        comparison_reason: "Lowest-fare alternative: ~6h 47m bus saves INR 2058.76",
+      },
+    ],
     hotel: {
       record_id: "htl_jai_01",
       city_id: "jaipur",
@@ -263,6 +303,26 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       },
     };
 
+    const switchedPlan: TripPlanDetailResponse = {
+      ...updatedPlan,
+      plan: {
+        ...updatedPlan.plan,
+        transport: {
+          option: MOCK_PLAN_DETAIL.plan.ranked_transport_options![1].option,
+          rationale: "Switched to bus.",
+        },
+        budget_summary: {
+          ...updatedPlan.plan.budget_summary,
+          estimated_minimum_total_inr: "7185.00",
+          breakdown: {
+            ...updatedPlan.plan.budget_summary.breakdown,
+            transport_inr: "1341.24",
+            estimated_minimum_total_inr: "7185.00",
+          },
+        },
+      },
+    };
+
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
       const url =
         typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -299,6 +359,9 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       }
       if (url.endsWith("/api/v1/plans/plan-1/days/1/activities") && method === "PATCH") {
         return Promise.resolve(new Response(JSON.stringify(updatedPlan), { status: 200 }));
+      }
+      if (url.endsWith("/api/v1/plans/plan-1/transport") && method === "PATCH") {
+        return Promise.resolve(new Response(JSON.stringify(switchedPlan), { status: 200 }));
       }
       if (url.endsWith("/api/v1/plans") && method === "POST") {
         return Promise.resolve(
@@ -347,6 +410,14 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove Amer Fort" }));
     await waitFor(() => {
       expect(screen.getAllByText(/INR 9350\.00/i).length).toBeGreaterThanOrEqual(1);
+    });
+
+    // Switch transport mode from train to bus via PATCH /transport
+    fireEvent.click(
+      screen.getByRole("button", { name: "Select transport bus rate_bus_intercity_delhi_jaipur" })
+    );
+    await waitFor(() => {
+      expect(screen.getAllByText(/INR 7185\.00/i).length).toBeGreaterThanOrEqual(1);
     });
 
     // Submit a ₹2,000 low-budget request and verify Continue Anyway warning banner

@@ -3,7 +3,7 @@
 import json
 import re
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import TypeVar
 
@@ -21,7 +21,7 @@ from app.schemas.agents import (
     ValidatedItineraryPlan,
     ValidatedTransportPlan,
 )
-from app.schemas.catalog import AttractionRecord, HotelRecord
+from app.schemas.catalog import AttractionRecord, CityRecord, HotelRecord
 from app.schemas.trip import BudgetSummary, TripProfile
 from app.services.transport_provider import TransportOption
 
@@ -123,7 +123,7 @@ def verify_transport_selection(
     by_id = {opt.record_id: opt for opt in candidates}
 
     chosen: TransportOption | None = None
-    rationale = "Selected lowest-cost grounded transport option from offline catalog."
+    rationale = "Selected top-ranked grounded transport option from deterministic policy."
 
     if raw_selection is not None:
         if raw_selection.selected_record_id in by_id:
@@ -147,7 +147,7 @@ def verify_transport_selection(
             else candidates
         )
         pool = filtered if filtered else candidates
-        chosen = min(pool, key=lambda opt: opt.round_trip_group_fare_inr)
+        chosen = pool[0]
 
     return ValidatedTransportPlan(option=chosen, rationale=rationale), violations
 
@@ -210,13 +210,85 @@ def verify_hotel_selection(
     )
 
 
+_PACING_BLOCK_RE = re.compile(
+    r"^blk_(local_cuisine_walk|market_stroll|leisure_rest|free_exploration)_[a-z0-9_]+$"
+)
+
+PACING_BLOCK_SPECS: dict[str, tuple[str, str]] = {
+    "local_cuisine_walk": (
+        "Local Cuisine & Street Food Walk",
+        "Sample regional dishes and evening snacks near central neighborhoods.",
+    ),
+    "market_stroll": (
+        "Local Bazaar & Craft Market Stroll",
+        "Browse local crafts, textiles, and heritage bazaar lanes at your own pace.",
+    ),
+    "leisure_rest": (
+        "Leisure Rest & Hotel Reset",
+        "Unscheduled afternoon break to rest and recharge.",
+    ),
+    "free_exploration": (
+        "Free Neighborhood Exploration",
+        "Unstructured cafe hopping and self-guided neighborhood walk.",
+    ),
+}
+
+PACING_BLOCK_ROTATION: tuple[str, ...] = (
+    "local_cuisine_walk",
+    "market_stroll",
+    "leisure_rest",
+    "free_exploration",
+)
+
+
+def is_valid_pacing_block_id(record_id: str) -> bool:
+    """Return True if record_id matches one of the 4 canonical non-attraction block types."""
+    return bool(_PACING_BLOCK_RE.match(record_id))
+
+
+def resolve_pacing_block_record(
+    record_id: str,
+    *,
+    city: CityRecord | None = None,
+    city_id: str = "india",
+    city_name: str = "City Center",
+) -> AttractionRecord | None:
+    """Synthesize a zero-fee grounded AttractionRecord for canonical non-attraction blocks."""
+    match = _PACING_BLOCK_RE.match(record_id)
+    if not match:
+        return None
+    block_type = match.group(1)
+    title, default_note = PACING_BLOCK_SPECS[block_type]
+    resolved_city_id = city.city_id if city is not None else city_id
+    resolved_name = city.name if city is not None else city_name
+    lat = city.latitude if city is not None else 26.9124
+    lon = city.longitude if city is not None else 75.7873
+    return AttractionRecord(
+        record_id=record_id,
+        city_id=resolved_city_id,
+        name=title,
+        category=block_type,
+        neighborhood=f"{resolved_name} Center",
+        entry_fee_inr=Decimal("0.00"),
+        foreign_fee_inr=None,
+        typical_duration_hours=Decimal("2.0"),
+        closed_days=[],
+        latitude=lat,
+        longitude=lon,
+        provenance="ESTIMATE",
+        source_note=default_note,
+        last_reviewed=date(2026, 12, 3),
+    )
+
+
 def validate_and_build_itinerary(
     *,
     draft: ItineraryDraftOutput | None,
     attractions: list[AttractionRecord],
     profile: TripProfile,
+    destination_city: CityRecord | None = None,
 ) -> tuple[ValidatedItineraryPlan | None, list[str], list[str]]:
-    """Deterministically validate day count, overlaps, closed days, and catalog grounding."""
+    """Validate day count, zero duplicates, overlaps, closed days, and catalog grounding."""
     if draft is None:
         return None, ["Itinerary draft was invalid or missing."], ["schema_fallback:itinerary"]
 
@@ -227,9 +299,17 @@ def validate_and_build_itinerary(
     day_slots: dict[int, list[ValidatedActivitySlot]] = {
         day_num: [] for day_num in range(1, profile.days + 1)
     }
+    seen_attraction_days: dict[str, int] = {}
 
     for slot in draft.slots:
         attraction = by_id.get(slot.attraction_record_id)
+        if attraction is None:
+            attraction = resolve_pacing_block_record(
+                slot.attraction_record_id,
+                city=destination_city,
+                city_id=profile.destination_city_id,
+                city_name=profile.destination_city_name,
+            )
         if attraction is None:
             violations.append(f"grounding_violation:unknown_attraction:{slot.attraction_record_id}")
             continue
@@ -237,6 +317,16 @@ def validate_and_build_itinerary(
         if not (1 <= slot.day_number <= profile.days):
             validation_errors.append(f"Day {slot.day_number} out of trip bounds 1..{profile.days}.")
             continue
+
+        if slot.attraction_record_id in seen_attraction_days:
+            first_day = seen_attraction_days[slot.attraction_record_id]
+            violations.append(f"duplicate_attraction:{slot.attraction_record_id}")
+            validation_errors.append(
+                f"Duplicate activity '{attraction.name}' ({slot.attraction_record_id}) scheduled "
+                f"on days {first_day} and {slot.day_number}; zero repeats allowed across a trip."
+            )
+            continue
+        seen_attraction_days[slot.attraction_record_id] = slot.day_number
 
         if slot.end_hour <= slot.start_hour:
             validation_errors.append(
@@ -309,53 +399,108 @@ def validate_and_build_itinerary(
     return ValidatedItineraryPlan(days=days_list, total_entry_fees_inr=total_entry), [], violations
 
 
+def _build_slot_from_record(
+    *,
+    record: AttractionRecord,
+    day_num: int,
+    trip_date: date,
+    start_h: int,
+    end_h: int,
+    num_travelers: int,
+    note: str,
+) -> ValidatedActivitySlot:
+    group_fee = quantize_inr(record.entry_fee_inr * Decimal(num_travelers))
+    return ValidatedActivitySlot(
+        attraction_record_id=record.record_id,
+        name=record.name,
+        category=record.category,
+        neighborhood=record.neighborhood,
+        day_number=day_num,
+        trip_date=trip_date,
+        start_hour=start_h,
+        end_hour=end_h,
+        entry_fee_per_person_inr=record.entry_fee_inr,
+        group_entry_fee_inr=group_fee,
+        latitude=record.latitude,
+        longitude=record.longitude,
+        provenance=record.provenance,
+        activity_note=note,
+    )
+
+
 def deterministic_itinerary_fallback(
     *,
     attractions: list[AttractionRecord],
     profile: TripProfile,
     warnings: list[str] | None = None,
+    destination_city: CityRecord | None = None,
 ) -> ValidatedItineraryPlan:
-    """Build a conflict-free deterministic itinerary respecting closed days."""
+    """Build a conflict-free unique itinerary with light arrival/departure pacing & zero repeats."""
     days_list: list[ValidatedItineraryDay] = []
     total_entry = Decimal("0.00")
     used_ids: set[str] = set()
+    block_seq = 0
 
     for day_num in range(1, profile.days + 1):
         trip_date = profile.start_date + timedelta(days=day_num - 1)
         weekday = trip_date.strftime("%A")
-        open_attractions = [a for a in attractions if weekday not in a.closed_days]
-        if not open_attractions:
-            open_attractions = list(attractions)
+        unused_open = [
+            a
+            for a in attractions
+            if weekday not in a.closed_days and a.record_id not in used_ids
+        ]
 
-        unused_first = [a for a in open_attractions if a.record_id not in used_ids]
-        pool = unused_first if unused_first else open_attractions
+        # Pacing rules: arrival (Day 1) light afternoon; middle days >= 2 slots;
+        # departure (last day when days >= 2) light morning slot.
+        if profile.days == 1:
+            day_windows = [(10, 12), (14, 17)]
+            attraction_quota = 2
+        elif day_num == 1:
+            day_windows = [(14, 17)]
+            attraction_quota = 1
+        elif day_num == profile.days:
+            day_windows = [(9, 12)]
+            attraction_quota = 1
+        elif profile.pace == "packed":
+            day_windows = [(9, 12), (14, 17), (18, 20)]
+            attraction_quota = 3
+        else:
+            day_windows = [(9, 12), (14, 17)]
+            attraction_quota = 2
 
-        chosen_for_day = pool[:2] if len(pool) >= 2 else pool[:1]
         slots: list[ValidatedActivitySlot] = []
-        hour_windows = [(9, 12), (14, 17)]
-        for idx, attraction in enumerate(chosen_for_day):
-            used_ids.add(attraction.record_id)
-            start_h, end_h = hour_windows[idx]
-            group_fee = quantize_inr(attraction.entry_fee_inr * Decimal(profile.num_travelers))
-            total_entry = quantize_inr(total_entry + group_fee)
-            slots.append(
-                ValidatedActivitySlot(
-                    attraction_record_id=attraction.record_id,
-                    name=attraction.name,
-                    category=attraction.category,
-                    neighborhood=attraction.neighborhood,
-                    day_number=day_num,
-                    trip_date=trip_date,
-                    start_hour=start_h,
-                    end_hour=end_h,
-                    entry_fee_per_person_inr=attraction.entry_fee_inr,
-                    group_entry_fee_inr=group_fee,
-                    latitude=attraction.latitude,
-                    longitude=attraction.longitude,
-                    provenance=attraction.provenance,
-                    activity_note=f"Explore {attraction.name} ({attraction.neighborhood}).",
+        for idx, (start_h, end_h) in enumerate(day_windows, start=1):
+            use_attraction = idx <= attraction_quota and len(unused_open) > 0
+            if use_attraction:
+                record = unused_open.pop(0)
+                used_ids.add(record.record_id)
+                note = f"Explore {record.name} ({record.neighborhood})."
+            else:
+                block_type = PACING_BLOCK_ROTATION[block_seq % len(PACING_BLOCK_ROTATION)]
+                block_seq += 1
+                block_id = f"blk_{block_type}_day{day_num}_{idx}"
+                built_block = resolve_pacing_block_record(
+                    block_id,
+                    city=destination_city,
+                    city_id=profile.destination_city_id,
+                    city_name=profile.destination_city_name,
                 )
+                assert built_block is not None
+                record = built_block
+                used_ids.add(record.record_id)
+                note = record.source_note
+
+            slot_obj = _build_slot_from_record(
+                record=record,
+                day_num=day_num,
+                trip_date=trip_date,
+                start_h=start_h,
+                end_h=end_h,
+                num_travelers=profile.num_travelers,
+                note=note,
             )
+            total_entry = quantize_inr(total_entry + slot_obj.group_entry_fee_inr)
+            slots.append(slot_obj)
 
         days_list.append(
             ValidatedItineraryDay(

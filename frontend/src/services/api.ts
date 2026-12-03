@@ -243,3 +243,27 @@ export async function regenerateDay(
   }
   return (await response.json()) as TripPlanDetailResponse;
 }
+
+export async function switchPlanTransport(
+  planId: string,
+  recordId: string
+): Promise<TripPlanDetailResponse> {
+  const session = await ensureSession();
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/plans/${encodeURIComponent(planId)}/transport`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-CSRF-Token": session.csrf_token,
+      },
+      credentials: "include",
+      body: JSON.stringify({ record_id: recordId }),
+    }
+  );
+  if (!response.ok) {
+    return parseErrorResponse(response, "Failed to switch transport mode.");
+  }
+  return (await response.json()) as TripPlanDetailResponse;
+}

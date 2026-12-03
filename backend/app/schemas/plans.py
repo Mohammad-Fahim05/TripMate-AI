@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.agents import FinalTripPlanPayload
 from app.schemas.catalog import Provenance
-from app.schemas.trip import BudgetSummary, FeasibilityStatus
+from app.schemas.trip import BudgetSummary, FeasibilityStatus, TransportMode
 
 
 class DestinationSummary(BaseModel):
@@ -36,9 +36,18 @@ class TripPlanCreateRequest(BaseModel):
     total_budget_inr: str | int = ""
     stay_tier: Literal["budget", "midrange", "comfort"] = "budget"
     transport_preference: Literal["any", "train", "bus", "cab", "flight"] = "any"
+    allowed_modes: list[TransportMode] | None = None
     pace: Literal["relaxed", "balanced", "packed"] = "balanced"
     continue_anyway: bool = False
     notes: str = ""
+
+
+class TransportSwitchRequest(BaseModel):
+    """Payload for PATCH /api/v1/plans/{plan_id}/transport."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    record_id: str = Field(min_length=1)
 
 
 class TripPlanCreateResponse(BaseModel):

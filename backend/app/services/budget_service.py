@@ -3,21 +3,14 @@
 from decimal import Decimal
 
 from app.core.decimal_utils import ceil_div, quantize_inr
-from app.schemas.catalog import PerKmRateTable
 from app.schemas.trip import BudgetBreakdown, BudgetSummary, FeasibilityStatus, TripProfile
 from app.services.catalog_service import TripCatalog
+from app.services.transport_provider import (
+    LocalTransportProvider,
+    apply_transport_policy,
+)
 
 TIGHT_BUFFER_RATIO = Decimal("0.10")
-
-
-def _compute_per_km_round_trip(
-    rate: PerKmRateTable, distance_km: Decimal, num_travelers: int
-) -> Decimal:
-    one_way_per_unit = rate.base_fare_inr + (distance_km * rate.rate_per_km_inr)
-    if one_way_per_unit < rate.min_fare_inr:
-        one_way_per_unit = rate.min_fare_inr
-    units = ceil_div(num_travelers, rate.max_passengers_per_vehicle)
-    return quantize_inr(one_way_per_unit * Decimal(units) * Decimal("2"))
 
 
 def _estimate_minimum_transport_inr(
@@ -29,57 +22,28 @@ def _estimate_minimum_transport_inr(
             f"No route entry for {profile.origin_city_id} -> {profile.destination_city_id}"
         )
 
-    candidates: list[tuple[Decimal, str]] = []
-    pref = profile.transport_preference
+    raw_options = LocalTransportProvider().get_options(
+        origin_city_id=profile.origin_city_id,
+        destination_city_id=profile.destination_city_id,
+        num_travelers=profile.num_travelers,
+        catalog=catalog,
+    )
+    policy_options, _warnings, _excluded = apply_transport_policy(
+        options=raw_options,
+        distance_km=route.distance_km,
+        allowed_modes=set(profile.effective_allowed_modes),
+        origin_name=profile.origin_city_name,
+        destination_name=profile.destination_city_name,
+    )
 
-    if pref in {"any", "train"}:
-        trains = [
-            t
-            for t in catalog.transport_options.train_routes
-            if t.origin_city_id == profile.origin_city_id
-            and t.destination_city_id == profile.destination_city_id
-        ]
-        for t in trains:
-            round_trip = quantize_inr(
-                t.estimated_fare_inr * Decimal(profile.num_travelers) * Decimal("2")
-            )
-            candidates.append((round_trip, f"train:{t.record_id}"))
-
-    rates_by_mode = {r.mode: r for r in catalog.transport_options.per_km_rates}
-    if pref in {"any", "bus"} and "bus" in rates_by_mode:
-        bus_cost = _compute_per_km_round_trip(
-            rates_by_mode["bus"], route.distance_km, profile.num_travelers
-        )
-        candidates.append((bus_cost, "bus:per_km"))
-
-    if pref in {"any", "cab"} and "cab" in rates_by_mode:
-        cab_cost = _compute_per_km_round_trip(
-            rates_by_mode["cab"], route.distance_km, profile.num_travelers
-        )
-        candidates.append((cab_cost, "cab:per_km"))
-
-    if pref in {"any", "flight"}:
-        flights = [
-            f
-            for f in catalog.transport_options.flight_routes
-            if f.origin_city_id == profile.origin_city_id
-            and f.destination_city_id == profile.destination_city_id
-            and f.has_direct_route
-        ]
-        for f in flights:
-            round_trip = quantize_inr(
-                f.estimated_base_fare_inr * Decimal(profile.num_travelers) * Decimal("2")
-            )
-            candidates.append((round_trip, f"flight:{f.record_id}"))
-
-    if not candidates:
+    if not policy_options:
         raise ValueError(
-            f"No offline transport option for preference={pref!r} between "
-            f"{profile.origin_city_name} and {profile.destination_city_name}"
+            f"No offline transport option for preference={profile.transport_preference!r} "
+            f"between {profile.origin_city_name} and {profile.destination_city_name}"
         )
 
-    cheapest_cost, chosen_label = min(candidates, key=lambda item: item[0])
-    return cheapest_cost, chosen_label
+    cheapest = min(policy_options, key=lambda opt: opt.round_trip_group_fare_inr)
+    return cheapest.round_trip_group_fare_inr, f"{cheapest.mode}:{cheapest.record_id}"
 
 
 def evaluate_budget(profile: TripProfile, catalog: TripCatalog) -> BudgetSummary:

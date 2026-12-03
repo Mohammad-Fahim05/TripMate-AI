@@ -3,6 +3,7 @@ import { useState } from "react";
 import {
   useCityAttractions,
   useRegenerateDay,
+  useSwitchTransport,
   useUpdateDayActivities,
 } from "../hooks/useTripPlanner";
 import type {
@@ -14,13 +15,24 @@ import { BudgetBreakdownChart } from "./BudgetBreakdownChart";
 import { ProvenanceBadge } from "./ProvenanceBadge";
 import { TripMap } from "./TripMap";
 
+function formatDurationHm(minutes: number): string {
+  const hrs = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  if (hrs === 0) {
+    return `~${mins}m`;
+  }
+  return mins === 0 ? `~${hrs}h 0m` : `~${hrs}h ${mins}m`;
+}
+
 export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
   const { plan } = detail;
   const { budget_summary: budget, transport, hotel, itinerary } = plan;
+  const rankedOptions = plan.ranked_transport_options ?? [];
 
   const attractionsQuery = useCityAttractions(plan.destination_city_id);
   const updateActivities = useUpdateDayActivities();
   const regenerateDay = useRegenerateDay();
+  const switchTransport = useSwitchTransport();
 
   const [editingDay, setEditingDay] = useState<number | null>(null);
   const [draftSlots, setDraftSlots] = useState<DayActivityEditItem[]>([]);
@@ -77,6 +89,16 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
     );
   }
 
+  function handleSwitchTransport(recordId: string) {
+    setActionError(null);
+    switchTransport.mutate(
+      { planId: detail.id, recordId },
+      {
+        onError: (err) => setActionError(err.message),
+      }
+    );
+  }
+
   return (
     <section aria-label="Generated Trip Plan" className="space-y-6">
       <div className="print-break-inside-avoid rounded-2xl border border-slate-100 bg-white p-6 shadow-traveland-card">
@@ -124,8 +146,73 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
           <p className="mt-2 text-sm font-semibold text-[#D9B115]">{transport.option.label}</p>
           <p className="mt-1 text-xs text-[#747E88]">{transport.rationale}</p>
           <p className="mt-3 font-mono text-sm font-bold text-[#38424D]">
-            Round-trip group estimate: INR {transport.option.round_trip_group_fare_inr}
+            Round-trip group estimate: INR {transport.option.round_trip_group_fare_inr} (
+            {formatDurationHm(transport.option.duration_minutes)} one-way)
           </p>
+
+          {rankedOptions.length > 0 ? (
+            <div className="mt-4 overflow-x-auto rounded-xl border border-slate-100">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#F9FAFB] text-[11px] font-semibold text-[#38424D] uppercase">
+                  <tr>
+                    <th className="px-3 py-2">Mode</th>
+                    <th className="px-3 py-2">Duration</th>
+                    <th className="px-3 py-2">Round-Trip INR</th>
+                    <th className="px-3 py-2">Provenance</th>
+                    <th className="no-print px-3 py-2 text-right">Select</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {rankedOptions.map((item) => {
+                    const isSelected = item.option.record_id === transport.option.record_id;
+                    return (
+                      <tr
+                        key={item.option.record_id}
+                        className={isSelected ? "bg-[#EEC41E]/10" : "bg-white"}
+                      >
+                        <td className="px-3 py-2 align-top">
+                          <span className="font-semibold text-[#38424D] uppercase">
+                            #{item.rank} {item.option.mode}
+                          </span>
+                          <p className="text-[11px] text-[#747E88]">{item.option.label}</p>
+                          <p className="mt-0.5 text-[10px] text-[#747E88]">
+                            {item.comparison_reason}
+                          </p>
+                        </td>
+                        <td className="px-3 py-2 align-top whitespace-nowrap font-mono text-[#38424D]">
+                          {formatDurationHm(item.option.duration_minutes)}
+                        </td>
+                        <td className="px-3 py-2 align-top whitespace-nowrap font-mono font-semibold text-[#38424D]">
+                          INR {item.option.round_trip_group_fare_inr}
+                        </td>
+                        <td className="px-3 py-2 align-top">
+                          <div className="flex flex-wrap gap-1">
+                            <ProvenanceBadge label={item.option.schedule_provenance} />
+                            <ProvenanceBadge label={item.option.fare_provenance} />
+                          </div>
+                        </td>
+                        <td className="no-print px-3 py-2 align-top text-right">
+                          <button
+                            type="button"
+                            disabled={isSelected || switchTransport.isPending}
+                            onClick={() => handleSwitchTransport(item.option.record_id)}
+                            aria-label={`Select transport ${item.option.mode} ${item.option.record_id}`}
+                            className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                              isSelected
+                                ? "bg-[#38424D] text-white"
+                                : "border border-[#EEC41E] bg-white text-[#38424D] hover:bg-[#EEC41E]"
+                            } disabled:opacity-60`}
+                          >
+                            {isSelected ? "Selected" : "Switch"}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
         </div>
 
         <div className="print-break-inside-avoid rounded-2xl border border-slate-100 bg-white p-6 shadow-traveland-card">

@@ -15,7 +15,8 @@
     "longitude": 77.241,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "600.00"
   },
   {
     "record_id": "att_del_02",
@@ -31,7 +32,8 @@
     "longitude": 77.1855,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "600.00"
   },
   {
     "record_id": "att_del_03",
@@ -47,7 +49,8 @@
     "longitude": 77.2507,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "600.00"
   },
   {
     "record_id": "att_del_04",
@@ -63,7 +66,8 @@
     "longitude": 77.2295,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": null
   },
   {
     "record_id": "att_del_05",
@@ -81,6 +85,147 @@
     "longitude": 77.2195,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "500.00"
+  },
+  {
+    "record_id": "att_del_06",
+    "city_id": "delhi",
+    "name": "Jama Masjid",
+    "category": "heritage",
+    "neighborhood": "Old Delhi",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 28.6507,
+    "longitude": 77.2334,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_del_07",
+    "city_id": "delhi",
+    "name": "Lotus Temple",
+    "category": "landmark",
+    "neighborhood": "Kalkaji",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [
+      "Monday"
+    ],
+    "latitude": 28.5535,
+    "longitude": 77.2588,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_del_08",
+    "city_id": "delhi",
+    "name": "Swaminarayan Akshardham",
+    "category": "cultural",
+    "neighborhood": "Pandav Nagar",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "2.5",
+    "closed_days": [
+      "Monday"
+    ],
+    "latitude": 28.6127,
+    "longitude": 77.2773,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_del_09",
+    "city_id": "delhi",
+    "name": "Lodhi Garden",
+    "category": "park",
+    "neighborhood": "Lodhi Road",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 28.5931,
+    "longitude": 77.2197,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_del_10",
+    "city_id": "delhi",
+    "name": "Jantar Mantar New Delhi",
+    "category": "heritage",
+    "neighborhood": "Connaught Place",
+    "entry_fee_inr": "25.00",
+    "foreign_fee_inr": "300.00",
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 28.6271,
+    "longitude": 77.2166,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_del_11",
+    "city_id": "delhi",
+    "name": "Purana Qila (Old Fort)",
+    "category": "heritage",
+    "neighborhood": "Pragati Maidan",
+    "entry_fee_inr": "30.00",
+    "foreign_fee_inr": "300.00",
+    "currency": "INR",
+    "typical_duration_hours": "2.0",
+    "closed_days": [],
+    "latitude": 28.6096,
+    "longitude": 77.2437,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_del_12",
+    "city_id": "delhi",
+    "name": "Gurudwara Bangla Sahib",
+    "category": "spiritual",
+    "neighborhood": "Connaught Place",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 28.6264,
+    "longitude": 77.2091,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_del_13",
+    "city_id": "delhi",
+    "name": "Dilli Haat INA Craft Bazaar",
+    "category": "market",
+    "neighborhood": "INA",
+    "entry_fee_inr": "30.00",
+    "foreign_fee_inr": "100.00",
+    "currency": "INR",
+    "typical_duration_hours": "2.0",
+    "closed_days": [],
+    "latitude": 28.5733,
+    "longitude": 77.2075,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
     "last_reviewed": "2026-12-03"
   },
   {
@@ -97,7 +242,8 @@
     "longitude": 75.8513,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "550.00"
   },
   {
     "record_id": "att_jai_02",
@@ -113,7 +259,8 @@
     "longitude": 75.8267,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "200.00"
   },
   {
     "record_id": "att_jai_03",
@@ -129,7 +276,8 @@
     "longitude": 75.8237,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "1000.00"
   },
   {
     "record_id": "att_jai_04",
@@ -145,7 +293,8 @@
     "longitude": 75.8246,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "200.00"
   },
   {
     "record_id": "att_jai_05",
@@ -161,6 +310,145 @@
     "longitude": 75.8155,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "200.00"
+  },
+  {
+    "record_id": "att_jai_06",
+    "city_id": "jaipur",
+    "name": "Albert Hall Museum",
+    "category": "museum",
+    "neighborhood": "Ram Niwas Garden",
+    "entry_fee_inr": "50.00",
+    "foreign_fee_inr": "300.00",
+    "currency": "INR",
+    "typical_duration_hours": "2.0",
+    "closed_days": [],
+    "latitude": 26.9116,
+    "longitude": 75.8195,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_jai_07",
+    "city_id": "jaipur",
+    "name": "Jal Mahal Lake Promenade",
+    "category": "landmark",
+    "neighborhood": "Amer Road",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.0",
+    "closed_days": [],
+    "latitude": 26.953,
+    "longitude": 75.8461,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_jai_08",
+    "city_id": "jaipur",
+    "name": "Jaigarh Fort",
+    "category": "heritage",
+    "neighborhood": "Amer Hills",
+    "entry_fee_inr": "150.00",
+    "foreign_fee_inr": "200.00",
+    "currency": "INR",
+    "typical_duration_hours": "2.0",
+    "closed_days": [],
+    "latitude": 26.9851,
+    "longitude": 75.8456,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_jai_09",
+    "city_id": "jaipur",
+    "name": "Birla Mandir Jaipur",
+    "category": "spiritual",
+    "neighborhood": "Tilak Nagar",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.0",
+    "closed_days": [],
+    "latitude": 26.8922,
+    "longitude": 75.8155,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_jai_10",
+    "city_id": "jaipur",
+    "name": "Patrika Gate & Jawahar Circle",
+    "category": "landmark",
+    "neighborhood": "JLN Marg",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.0",
+    "closed_days": [],
+    "latitude": 26.8428,
+    "longitude": 75.8003,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_jai_11",
+    "city_id": "jaipur",
+    "name": "Galtaji Temple Valley",
+    "category": "heritage",
+    "neighborhood": "Galta Valley",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 26.9154,
+    "longitude": 75.8588,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_jai_12",
+    "city_id": "jaipur",
+    "name": "Johari & Bapu Bazaar Walk",
+    "category": "market",
+    "neighborhood": "Old City",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "2.0",
+    "closed_days": [
+      "Sunday"
+    ],
+    "latitude": 26.9196,
+    "longitude": 75.8266,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_jai_13",
+    "city_id": "jaipur",
+    "name": "Panna Meena Ka Kund Stepwell",
+    "category": "heritage",
+    "neighborhood": "Amer",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.0",
+    "closed_days": [],
+    "latitude": 26.9877,
+    "longitude": 75.8492,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
     "last_reviewed": "2026-12-03"
   },
   {
@@ -179,7 +467,8 @@
     "longitude": 78.0421,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "1100.00"
   },
   {
     "record_id": "att_agr_02",
@@ -195,7 +484,8 @@
     "longitude": 78.0211,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "650.00"
   },
   {
     "record_id": "att_agr_03",
@@ -211,7 +501,8 @@
     "longitude": 78.0421,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "300.00"
   },
   {
     "record_id": "att_agr_04",
@@ -227,7 +518,8 @@
     "longitude": 78.031,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "310.00"
   },
   {
     "record_id": "att_agr_05",
@@ -243,6 +535,145 @@
     "longitude": 77.6679,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "610.00"
+  },
+  {
+    "record_id": "att_agr_06",
+    "city_id": "agra",
+    "name": "Akbar Tomb (Sikandra)",
+    "category": "heritage",
+    "neighborhood": "Sikandra",
+    "entry_fee_inr": "30.00",
+    "foreign_fee_inr": "310.00",
+    "currency": "INR",
+    "typical_duration_hours": "2.0",
+    "closed_days": [],
+    "latitude": 27.2206,
+    "longitude": 77.9506,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_agr_07",
+    "city_id": "agra",
+    "name": "Jama Masjid Agra",
+    "category": "heritage",
+    "neighborhood": "Kinari Bazaar",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.0",
+    "closed_days": [],
+    "latitude": 27.1815,
+    "longitude": 78.0156,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_agr_08",
+    "city_id": "agra",
+    "name": "Chini Ka Rauza",
+    "category": "heritage",
+    "neighborhood": "Yamuna East Bank",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.0",
+    "closed_days": [],
+    "latitude": 27.1995,
+    "longitude": 78.0342,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_agr_09",
+    "city_id": "agra",
+    "name": "Ram Bagh Mughal Garden",
+    "category": "heritage",
+    "neighborhood": "Yamuna East Bank",
+    "entry_fee_inr": "25.00",
+    "foreign_fee_inr": "300.00",
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 27.2044,
+    "longitude": 78.0372,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_agr_10",
+    "city_id": "agra",
+    "name": "Taj Nature Walk Trail",
+    "category": "park",
+    "neighborhood": "Taj East Gate",
+    "entry_fee_inr": "50.00",
+    "foreign_fee_inr": "100.00",
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 27.167,
+    "longitude": 78.0507,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_agr_11",
+    "city_id": "agra",
+    "name": "Sur Sarovar Keetham Bird Lake",
+    "category": "nature",
+    "neighborhood": "Keetham",
+    "entry_fee_inr": "50.00",
+    "foreign_fee_inr": "200.00",
+    "currency": "INR",
+    "typical_duration_hours": "2.0",
+    "closed_days": [
+      "Friday"
+    ],
+    "latitude": 27.2512,
+    "longitude": 77.8442,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_agr_12",
+    "city_id": "agra",
+    "name": "Sadar Bazaar & Petha Lane",
+    "category": "market",
+    "neighborhood": "Sadar Bazaar",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 27.162,
+    "longitude": 78.011,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_agr_13",
+    "city_id": "agra",
+    "name": "Mariam Tomb Complex",
+    "category": "heritage",
+    "neighborhood": "Sikandra",
+    "entry_fee_inr": "25.00",
+    "foreign_fee_inr": "300.00",
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 27.2145,
+    "longitude": 77.9438,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
     "last_reviewed": "2026-12-03"
   },
   {
@@ -259,7 +690,8 @@
     "longitude": 77.1809,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": null
   },
   {
     "record_id": "att_man_02",
@@ -275,7 +707,8 @@
     "longitude": 77.1573,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": null
   },
   {
     "record_id": "att_man_03",
@@ -291,7 +724,8 @@
     "longitude": 77.188,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": null
   },
   {
     "record_id": "att_man_04",
@@ -307,7 +741,8 @@
     "longitude": 77.1925,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": null
   },
   {
     "record_id": "att_man_05",
@@ -323,6 +758,145 @@
     "longitude": 77.1856,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "20.00"
+  },
+  {
+    "record_id": "att_man_06",
+    "city_id": "manali",
+    "name": "Manu Temple",
+    "category": "spiritual",
+    "neighborhood": "Old Manali",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 32.2597,
+    "longitude": 77.1753,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_man_07",
+    "city_id": "manali",
+    "name": "Gadhan Thekchhokling Gompa Monastery",
+    "category": "spiritual",
+    "neighborhood": "Mall Road",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.0",
+    "closed_days": [],
+    "latitude": 32.2415,
+    "longitude": 77.1886,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_man_08",
+    "city_id": "manali",
+    "name": "Atal Tunnel & Sissu Viewpoint",
+    "category": "nature",
+    "neighborhood": "Solang-Lahaul Corridor",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "3.0",
+    "closed_days": [],
+    "latitude": 32.3645,
+    "longitude": 77.1332,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_man_09",
+    "city_id": "manali",
+    "name": "Naggar Castle Heritage Estate",
+    "category": "heritage",
+    "neighborhood": "Naggar",
+    "entry_fee_inr": "30.00",
+    "foreign_fee_inr": "30.00",
+    "currency": "INR",
+    "typical_duration_hours": "2.0",
+    "closed_days": [],
+    "latitude": 32.1147,
+    "longitude": 77.1666,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_man_10",
+    "city_id": "manali",
+    "name": "Nicholas Roerich Art Gallery",
+    "category": "museum",
+    "neighborhood": "Naggar",
+    "entry_fee_inr": "50.00",
+    "foreign_fee_inr": "50.00",
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [
+      "Monday"
+    ],
+    "latitude": 32.1172,
+    "longitude": 77.1688,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_man_11",
+    "city_id": "manali",
+    "name": "Van Vihar National Park",
+    "category": "park",
+    "neighborhood": "Mall Road",
+    "entry_fee_inr": "20.00",
+    "foreign_fee_inr": "20.00",
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 32.2389,
+    "longitude": 77.1879,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_man_12",
+    "city_id": "manali",
+    "name": "Beas Riverside & Club House Promenade",
+    "category": "recreation",
+    "neighborhood": "Old Manali",
+    "entry_fee_inr": "20.00",
+    "foreign_fee_inr": "20.00",
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 32.253,
+    "longitude": 77.1835,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_man_13",
+    "city_id": "manali",
+    "name": "Mall Road Craft Lanes",
+    "category": "market",
+    "neighborhood": "Central Manali",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "2.0",
+    "closed_days": [],
+    "latitude": 32.2435,
+    "longitude": 77.1892,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
     "last_reviewed": "2026-12-03"
   },
   {
@@ -339,7 +913,8 @@
     "longitude": 78.2948,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": null
   },
   {
     "record_id": "att_ris_02",
@@ -355,7 +930,8 @@
     "longitude": 78.3294,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": null
   },
   {
     "record_id": "att_ris_03",
@@ -371,7 +947,8 @@
     "longitude": 78.3137,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": null
   },
   {
     "record_id": "att_ris_04",
@@ -387,7 +964,8 @@
     "longitude": 78.3156,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "600.00"
   },
   {
     "record_id": "att_ris_05",
@@ -403,6 +981,145 @@
     "longitude": 78.3372,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "50.00"
+  },
+  {
+    "record_id": "att_ris_06",
+    "city_id": "rishikesh",
+    "name": "Ram Jhula & Swarg Ashram Promenade",
+    "category": "landmark",
+    "neighborhood": "Swarg Ashram",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 30.1235,
+    "longitude": 78.3142,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_ris_07",
+    "city_id": "rishikesh",
+    "name": "Tera Manzil Temple",
+    "category": "spiritual",
+    "neighborhood": "Laxman Jhula",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.0",
+    "closed_days": [],
+    "latitude": 30.1271,
+    "longitude": 78.3296,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_ris_08",
+    "city_id": "rishikesh",
+    "name": "Vashishta Gufa Cave & Riverbank",
+    "category": "spiritual",
+    "neighborhood": "Badrinath Road",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "2.0",
+    "closed_days": [],
+    "latitude": 30.118,
+    "longitude": 78.419,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_ris_09",
+    "city_id": "rishikesh",
+    "name": "Kunjapuri Devi Sunrise Ridge",
+    "category": "viewpoint",
+    "neighborhood": "Narendra Nagar Hills",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "2.5",
+    "closed_days": [],
+    "latitude": 30.1419,
+    "longitude": 78.2856,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_ris_10",
+    "city_id": "rishikesh",
+    "name": "Patna Waterfall Forest Trail",
+    "category": "nature",
+    "neighborhood": "Neelkanth Road",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "2.0",
+    "closed_days": [],
+    "latitude": 30.112,
+    "longitude": 78.3525,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_ris_11",
+    "city_id": "rishikesh",
+    "name": "Rajaji Tiger Reserve Chilla Gate",
+    "category": "nature",
+    "neighborhood": "Chilla Range",
+    "entry_fee_inr": "150.00",
+    "foreign_fee_inr": "600.00",
+    "currency": "INR",
+    "typical_duration_hours": "3.0",
+    "closed_days": [
+      "Tuesday"
+    ],
+    "latitude": 29.9742,
+    "longitude": 78.2041,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_ris_12",
+    "city_id": "rishikesh",
+    "name": "Tapovan Ganga Riverbank & Marine Drive",
+    "category": "nature",
+    "neighborhood": "Tapovan",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 30.1304,
+    "longitude": 78.3251,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_ris_13",
+    "city_id": "rishikesh",
+    "name": "Geeta Bhawan & Ashram Book Corridor",
+    "category": "cultural",
+    "neighborhood": "Swarg Ashram",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 30.1219,
+    "longitude": 78.3168,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
     "last_reviewed": "2026-12-03"
   },
   {
@@ -419,7 +1136,8 @@
     "longitude": 83.0104,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": null
   },
   {
     "record_id": "att_vns_02",
@@ -435,7 +1153,8 @@
     "longitude": 83.0107,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": null
   },
   {
     "record_id": "att_vns_03",
@@ -451,7 +1170,8 @@
     "longitude": 83.0067,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": null
   },
   {
     "record_id": "att_vns_04",
@@ -469,7 +1189,8 @@
     "longitude": 83.0227,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "300.00"
   },
   {
     "record_id": "att_vns_05",
@@ -485,6 +1206,147 @@
     "longitude": 83.0235,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "150.00"
+  },
+  {
+    "record_id": "att_vns_06",
+    "city_id": "varanasi",
+    "name": "Manikarnika Ghat Heritage Walk",
+    "category": "heritage",
+    "neighborhood": "Old Kashi",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 25.3108,
+    "longitude": 83.0142,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_vns_07",
+    "city_id": "varanasi",
+    "name": "Sarnath Archaeological Museum",
+    "category": "museum",
+    "neighborhood": "Sarnath",
+    "entry_fee_inr": "15.00",
+    "foreign_fee_inr": "15.00",
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [
+      "Friday"
+    ],
+    "latitude": 25.3792,
+    "longitude": 83.0226,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_vns_08",
+    "city_id": "varanasi",
+    "name": "BHU Campus & New Vishwanath Temple",
+    "category": "cultural",
+    "neighborhood": "BHU",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "2.0",
+    "closed_days": [],
+    "latitude": 25.2677,
+    "longitude": 82.9913,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_vns_09",
+    "city_id": "varanasi",
+    "name": "Bharat Kala Bhavan Museum",
+    "category": "museum",
+    "neighborhood": "BHU",
+    "entry_fee_inr": "20.00",
+    "foreign_fee_inr": "150.00",
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [
+      "Sunday"
+    ],
+    "latitude": 25.2662,
+    "longitude": 82.9949,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_vns_10",
+    "city_id": "varanasi",
+    "name": "Tulsi Manas Mandir",
+    "category": "spiritual",
+    "neighborhood": "Durgakund",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.0",
+    "closed_days": [],
+    "latitude": 25.2886,
+    "longitude": 82.9999,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_vns_11",
+    "city_id": "varanasi",
+    "name": "Sankat Mochan Hanuman Temple",
+    "category": "spiritual",
+    "neighborhood": "Saket Nagar",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.0",
+    "closed_days": [],
+    "latitude": 25.2825,
+    "longitude": 82.9985,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_vns_12",
+    "city_id": "varanasi",
+    "name": "Panchganga Ghat & Alamgir Mosque",
+    "category": "heritage",
+    "neighborhood": "Old Kashi",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 25.3156,
+    "longitude": 83.0185,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_vns_13",
+    "city_id": "varanasi",
+    "name": "Madanpura Banarasi Silk Weavers Quarter",
+    "category": "market",
+    "neighborhood": "Madanpura",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "2.0",
+    "closed_days": [],
+    "latitude": 25.3033,
+    "longitude": 83.0061,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
     "last_reviewed": "2026-12-03"
   },
   {
@@ -501,7 +1363,8 @@
     "longitude": 73.9116,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": null
   },
   {
     "record_id": "att_goi_02",
@@ -517,7 +1380,8 @@
     "longitude": 73.7736,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": null
   },
   {
     "record_id": "att_goi_03",
@@ -533,7 +1397,8 @@
     "longitude": 73.8299,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": null
   },
   {
     "record_id": "att_goi_04",
@@ -549,7 +1414,8 @@
     "longitude": 74.0232,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": null
   },
   {
     "record_id": "att_goi_05",
@@ -565,6 +1431,145 @@
     "longitude": 73.7366,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": null
+  },
+  {
+    "record_id": "att_goi_06",
+    "city_id": "goa",
+    "name": "Se Cathedral Old Goa",
+    "category": "heritage",
+    "neighborhood": "Old Goa",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 15.5039,
+    "longitude": 73.9125,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_goi_07",
+    "city_id": "goa",
+    "name": "Calangute & Baga Coastline",
+    "category": "beach",
+    "neighborhood": "North Goa",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "2.5",
+    "closed_days": [],
+    "latitude": 15.5494,
+    "longitude": 73.7535,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_goi_08",
+    "city_id": "goa",
+    "name": "Dudhsagar Falls Trailhead (Mollem)",
+    "category": "nature",
+    "neighborhood": "Sanguem",
+    "entry_fee_inr": "100.00",
+    "foreign_fee_inr": "100.00",
+    "currency": "INR",
+    "typical_duration_hours": "3.0",
+    "closed_days": [],
+    "latitude": 15.3144,
+    "longitude": 74.3143,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_goi_09",
+    "city_id": "goa",
+    "name": "Reis Magos Fort & Cultural Centre",
+    "category": "heritage",
+    "neighborhood": "Verem",
+    "entry_fee_inr": "50.00",
+    "foreign_fee_inr": "50.00",
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [
+      "Monday"
+    ],
+    "latitude": 15.4991,
+    "longitude": 73.8091,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_goi_10",
+    "city_id": "goa",
+    "name": "Dona Paula Jetty Promenade",
+    "category": "landmark",
+    "neighborhood": "Panaji",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 15.4526,
+    "longitude": 73.8007,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_goi_11",
+    "city_id": "goa",
+    "name": "Anjuna Cliffside & Artisan Market",
+    "category": "market",
+    "neighborhood": "Anjuna",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "2.0",
+    "closed_days": [],
+    "latitude": 15.5736,
+    "longitude": 73.7412,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_goi_12",
+    "city_id": "goa",
+    "name": "Our Lady of the Immaculate Conception Church",
+    "category": "heritage",
+    "neighborhood": "Panaji",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.0",
+    "closed_days": [],
+    "latitude": 15.4986,
+    "longitude": 73.8292,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_goi_13",
+    "city_id": "goa",
+    "name": "Cola Beach Lagoon Viewpoint",
+    "category": "beach",
+    "neighborhood": "Canacona",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "2.5",
+    "closed_days": [],
+    "latitude": 15.0493,
+    "longitude": 73.9636,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
     "last_reviewed": "2026-12-03"
   },
   {
@@ -581,7 +1586,8 @@
     "longitude": 73.6835,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "400.00"
   },
   {
     "record_id": "att_udr_02",
@@ -597,7 +1603,8 @@
     "longitude": 73.679,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "800.00"
   },
   {
     "record_id": "att_udr_03",
@@ -613,7 +1620,8 @@
     "longitude": 73.6852,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "100.00"
   },
   {
     "record_id": "att_udr_04",
@@ -629,7 +1637,8 @@
     "longitude": 73.6386,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
-    "last_reviewed": "2026-12-03"
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "500.00"
   },
   {
     "record_id": "att_udr_05",
@@ -645,6 +1654,147 @@
     "longitude": 73.6812,
     "provenance": "ESTIMATE",
     "source_note": "Curated OSM Overpass POI reference with offline entry fee estimates",
+    "last_reviewed": "2026-12-03",
+    "foreign_fee_inr": "100.00"
+  },
+  {
+    "record_id": "att_udr_06",
+    "city_id": "udaipur",
+    "name": "Jagdish Temple Precinct",
+    "category": "spiritual",
+    "neighborhood": "Old City",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.0",
+    "closed_days": [],
+    "latitude": 24.5797,
+    "longitude": 73.6836,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_udr_07",
+    "city_id": "udaipur",
+    "name": "Fateh Sagar Lake Promenade",
+    "category": "landmark",
+    "neighborhood": "Fateh Sagar",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 24.602,
+    "longitude": 73.6716,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_udr_08",
+    "city_id": "udaipur",
+    "name": "Shilpgram Rural Crafts Village",
+    "category": "cultural",
+    "neighborhood": "Havala",
+    "entry_fee_inr": "50.00",
+    "foreign_fee_inr": "100.00",
+    "currency": "INR",
+    "typical_duration_hours": "2.0",
+    "closed_days": [],
+    "latitude": 24.5975,
+    "longitude": 73.6333,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_udr_09",
+    "city_id": "udaipur",
+    "name": "Ambrai Ghat Waterfront",
+    "category": "landmark",
+    "neighborhood": "Chandpole",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 24.5784,
+    "longitude": 73.6793,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_udr_10",
+    "city_id": "udaipur",
+    "name": "Karni Mata Ropeway Hills Viewpoint",
+    "category": "viewpoint",
+    "neighborhood": "Dudh Talai",
+    "entry_fee_inr": "120.00",
+    "foreign_fee_inr": "120.00",
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 24.5681,
+    "longitude": 73.6873,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_udr_11",
+    "city_id": "udaipur",
+    "name": "Ahar Cenotaphs & Archaeological Museum",
+    "category": "heritage",
+    "neighborhood": "Ayad",
+    "entry_fee_inr": "20.00",
+    "foreign_fee_inr": "50.00",
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [
+      "Friday"
+    ],
+    "latitude": 24.588,
+    "longitude": 73.7195,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_udr_12",
+    "city_id": "udaipur",
+    "name": "Vintage & Classic Car Collection",
+    "category": "museum",
+    "neighborhood": "Gulab Bagh Road",
+    "entry_fee_inr": "400.00",
+    "foreign_fee_inr": "400.00",
+    "currency": "INR",
+    "typical_duration_hours": "1.5",
+    "closed_days": [],
+    "latitude": 24.5724,
+    "longitude": 73.6944,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
+    "last_reviewed": "2026-12-03"
+  },
+  {
+    "record_id": "att_udr_13",
+    "city_id": "udaipur",
+    "name": "Hathi Pol & Bada Bazaar Craft Walk",
+    "category": "market",
+    "neighborhood": "Old City",
+    "entry_fee_inr": "0.00",
+    "foreign_fee_inr": null,
+    "currency": "INR",
+    "typical_duration_hours": "2.0",
+    "closed_days": [
+      "Sunday"
+    ],
+    "latitude": 24.5835,
+    "longitude": 73.686,
+    "provenance": "ESTIMATE",
+    "source_note": "Curated OSM Overpass POI reference with offline INR entry fee estimates",
     "last_reviewed": "2026-12-03"
   }
 ]

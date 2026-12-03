@@ -29,6 +29,28 @@ def test_committed_offline_data_is_valid_and_covers_8_indian_cities() -> None:
     assert len(catalog.transport_options.flight_routes) >= 1
     assert catalog.cost_assumptions.currency == "INR"
 
+    # Sprint 1: 12-15 grounded attractions per city
+    for city in catalog.cities:
+        city_atts = [a for a in catalog.attractions if a.city_id == city.city_id]
+        assert 12 <= len(city_atts) <= 15
+
+    # Sprint 1: Delhi <-> Goa train & DEL <-> GOI flight + all >800km routes have rail or air
+    train_pairs = {
+        (t.origin_city_id, t.destination_city_id)
+        for t in catalog.transport_options.train_routes
+    }
+    flight_pairs = {
+        (f.origin_city_id, f.destination_city_id)
+        for f in catalog.transport_options.flight_routes
+        if f.has_direct_route
+    }
+    assert ("delhi", "goa") in train_pairs and ("goa", "delhi") in train_pairs
+    assert ("delhi", "goa") in flight_pairs and ("goa", "delhi") in flight_pairs
+    for route in catalog.routes:
+        if float(route.distance_km) > 800.0:
+            pair = (route.origin_city_id, route.destination_city_id)
+            assert pair in train_pairs or pair in flight_pairs
+
 
 def test_every_record_has_provenance_source_note_and_review_date() -> None:
     catalog = load_and_validate_catalog()

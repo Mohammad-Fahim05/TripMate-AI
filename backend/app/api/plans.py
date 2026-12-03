@@ -14,6 +14,7 @@ from app.models.entities import AgentEventModel, PlanningJobModel, SessionModel,
 from app.schemas.plans import (
     DayActivitiesUpdateRequest,
     DayRegenerateRequest,
+    TransportSwitchRequest,
     TripPlanCreateRequest,
     TripPlanCreateResponse,
     TripPlanDetailResponse,
@@ -26,6 +27,7 @@ from app.services.planning_service import (
     list_session_plans,
     regenerate_day_itinerary,
     run_planning_job,
+    switch_plan_transport,
     update_day_activities,
 )
 from app.services.request_parser import RequestParseError, parse_trip_request
@@ -81,6 +83,7 @@ def create_trip_plan(
         "total_budget_inr": payload.total_budget_inr,
         "stay_tier": payload.stay_tier,
         "transport_preference": payload.transport_preference,
+        "allowed_modes": payload.allowed_modes,
         "pace": payload.pace,
         "continue_anyway": payload.continue_anyway,
     }
@@ -201,6 +204,29 @@ def patch_day_activities(
         plan_row=plan_row,
         day_number=day_number,
         activities=payload.activities,
+        catalog=catalog,
+    )
+
+
+@router.patch(
+    "/{plan_id}/transport",
+    response_model=TripPlanDetailResponse,
+    summary="Switch selected transport mode deterministically and recalculate Decimal budget",
+)
+def patch_plan_transport(
+    plan_id: str,
+    payload: TransportSwitchRequest,
+    request: Request,
+    db: Session = Depends(get_db),  # noqa: B008
+    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+) -> TripPlanDetailResponse:
+    """Switch between ranked valid transport options and recompute INR Decimal totals."""
+    plan_row = get_owned_plan(db, plan_id, current_session.id)
+    catalog: TripCatalog = request.app.state.catalog
+    return switch_plan_transport(
+        db=db,
+        plan_row=plan_row,
+        record_id=payload.record_id,
         catalog=catalog,
     )
 

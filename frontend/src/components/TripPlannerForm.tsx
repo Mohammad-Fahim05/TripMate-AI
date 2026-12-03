@@ -73,6 +73,7 @@ export function TripPlannerForm({
       total_budget_inr: budgetInr,
       stay_tier: stayTier,
       transport_preference: preference,
+      allowed_modes: allowedModes,
       pace: "balanced",
       continue_anyway: forceContinueAnyway,
       notes,

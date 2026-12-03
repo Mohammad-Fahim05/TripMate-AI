@@ -38,6 +38,7 @@ export interface TripPlanCreateRequest {
   total_budget_inr: string;
   stay_tier: "budget" | "midrange" | "comfort";
   transport_preference: "any" | "train" | "bus" | "cab" | "flight";
+  allowed_modes?: ("train" | "bus" | "cab" | "flight")[];
   pace: "relaxed" | "balanced" | "packed";
   continue_anyway: boolean;
   notes: string;
@@ -140,6 +141,13 @@ export interface ValidatedTransportPlan {
   rationale: string;
 }
 
+export interface RankedTransportOption {
+  rank: number;
+  option: TransportOption;
+  score: string;
+  comparison_reason: string;
+}
+
 export interface ValidatedHotelPlan {
   record_id: string;
   city_id: string;
@@ -198,6 +206,7 @@ export interface FinalTripPlanPayload {
   end_date: string;
   num_travelers: number;
   transport: ValidatedTransportPlan;
+  ranked_transport_options?: RankedTransportOption[];
   hotel: ValidatedHotelPlan;
   itinerary: ValidatedItineraryPlan;
   budget_summary: BudgetSummary;

@@ -138,6 +138,7 @@ class AttractionRecord(ProvenancedRecord):
     category: str
     neighborhood: str
     entry_fee_inr: Decimal
+    foreign_fee_inr: Decimal | None = None
     currency: Literal["INR"] = "INR"
     typical_duration_hours: Decimal
     closed_days: list[str] = Field(default_factory=list)
@@ -152,6 +153,13 @@ class AttractionRecord(ProvenancedRecord):
     @field_validator("entry_fee_inr", "typical_duration_hours", mode="before")
     @classmethod
     def check_decimals(cls, v: object) -> Decimal:
+        return _parse_non_negative_decimal(v)
+
+    @field_validator("foreign_fee_inr", mode="before")
+    @classmethod
+    def check_foreign_fee(cls, v: object) -> Decimal | None:
+        if v is None or v == "":
+            return None
         return _parse_non_negative_decimal(v)
 
     @field_validator("latitude")

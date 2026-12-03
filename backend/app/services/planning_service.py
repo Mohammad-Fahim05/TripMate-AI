@@ -20,6 +20,7 @@ from app.db.checkpointer import CheckpointerManager
 from app.guardrails.input_guardrails import LLMCallBudget
 from app.guardrails.output_verification import (
     parse_with_schema_retry,
+    resolve_pacing_block_record,
     sanitize_prose_text,
     verify_and_render_final_prose,
 )
@@ -29,6 +30,7 @@ from app.schemas.agents import (
     ItineraryDraftOutput,
     ValidatedActivitySlot,
     ValidatedItineraryDay,
+    ValidatedTransportPlan,
 )
 from app.schemas.catalog import AttractionRecord
 from app.schemas.plans import (
@@ -306,6 +308,12 @@ def _validate_single_day_slots(
     for item in activities:
         attraction = city_attractions.get(item.attraction_record_id)
         if attraction is None:
+            attraction = resolve_pacing_block_record(
+                item.attraction_record_id,
+                city_id=plan.destination_city_id,
+                city_name=plan.destination_city_name,
+            )
+        if attraction is None:
             errors.append(
                 f"Unknown or out-of-city attraction_record_id '{item.attraction_record_id}'."
             )
@@ -395,6 +403,45 @@ def update_day_activities(
     )
 
     plan.itinerary.days[day_number - 1] = updated_day
+    plan = _recompute_plan_financials(plan=plan, catalog=catalog)
+
+    plan_row.itinerary_json = plan.model_dump_json()
+    plan_row.budget_summary_json = plan.budget_summary.model_dump_json()
+    plan_row.provenance = plan.budget_summary.provenance
+    db.commit()
+    db.refresh(plan_row)
+    return build_plan_detail_response(db, plan_row)
+
+
+def switch_plan_transport(
+    *,
+    db: Session,
+    plan_row: TripPlanModel,
+    record_id: str,
+    catalog: TripCatalog,
+) -> TripPlanDetailResponse:
+    """Switch selected transport option among ranked valid modes without calling any LLM."""
+    plan = FinalTripPlanPayload.model_validate_json(plan_row.itinerary_json)
+    matched = next(
+        (item for item in plan.ranked_transport_options if item.option.record_id == record_id),
+        None,
+    )
+    if matched is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "transport_option_not_available",
+                "message": (
+                    f"Transport option '{record_id}' is not valid for this route under "
+                    "deterministic transport policy."
+                ),
+            },
+        )
+
+    plan.transport = ValidatedTransportPlan(
+        option=matched.option,
+        rationale=matched.comparison_reason,
+    )
     plan = _recompute_plan_financials(plan=plan, catalog=catalog)
 
     plan_row.itinerary_json = plan.model_dump_json()

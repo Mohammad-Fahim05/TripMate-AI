@@ -46,6 +46,18 @@ test("Delhi to Jaipur trip, activity removal budget update, and reload history r
     expect(updatedText).not.toEqual(initialSummaryText);
   }).toPass({ timeout: 10_000 });
 
+  // Switch transport mode from train to bus and verify Decimal budget updates
+  const afterRemoveText = await page.getByLabel("Generated Trip Plan").innerText();
+  const switchBusBtn = page.getByRole("button", {
+    name: "Select transport bus rate_bus_intercity_delhi_jaipur",
+  });
+  await expect(switchBusBtn).toBeVisible();
+  await switchBusBtn.click();
+  await expect(async () => {
+    const afterSwitchText = await page.getByLabel("Generated Trip Plan").innerText();
+    expect(afterSwitchText).not.toEqual(afterRemoveText);
+  }).toPass({ timeout: 10_000 });
+
   // Reload browser and verify active cookie session restores the saved plan & Session History
   await page.reload();
   await expect(page.getByRole("heading", { name: /Delhi → Jaipur/i })).toBeVisible({

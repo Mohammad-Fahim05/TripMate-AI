@@ -10,6 +10,7 @@ from app.core.decimal_utils import quantize_inr, to_decimal
 from app.schemas.catalog import Provenance
 
 StayTier = Literal["budget", "midrange", "comfort"]
+TransportMode = Literal["train", "bus", "cab", "flight"]
 TransportPreference = Literal["any", "train", "bus", "cab", "flight"]
 TravelPace = Literal["relaxed", "balanced", "packed"]
 FeasibilityStatus = Literal["feasible", "tight", "insufficient"]
@@ -31,9 +32,23 @@ class TripProfile(BaseModel):
     currency: Literal["INR"] = "INR"
     stay_tier: StayTier = "budget"
     transport_preference: TransportPreference = "any"
+    allowed_modes: list[TransportMode] | None = None
     pace: TravelPace = "balanced"
     continue_anyway: bool = False
     interests: list[str] = Field(default_factory=list)
+
+    @property
+    def effective_allowed_modes(self) -> set[TransportMode]:
+        """Return effective allowed modes honoring explicit subset or preference."""
+        if self.allowed_modes:
+            if self.transport_preference != "any":
+                narrowed = {m for m in self.allowed_modes if m == self.transport_preference}
+                if narrowed:
+                    return narrowed
+            return set(self.allowed_modes)
+        if self.transport_preference != "any":
+            return {self.transport_preference}
+        return {"train", "bus", "cab", "flight"}
 
     @field_validator("total_budget_inr", mode="before")
     @classmethod

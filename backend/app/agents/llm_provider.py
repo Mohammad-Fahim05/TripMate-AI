@@ -19,6 +19,7 @@ FakeScenario = Literal[
     "hallucinated_price",
     "bad_itinerary_once",
     "bad_itinerary_always",
+    "duplicate_attraction_once",
 ]
 
 
@@ -178,24 +179,70 @@ class FakeLLM:
                     }
                 )
 
+            if self.scenario == "duplicate_attraction_once" and attempt == 1 and attractions:
+                dup_id = attractions[0]["record_id"]
+                dup_slots = [
+                    {
+                        "attraction_record_id": dup_id,
+                        "day_number": int(day_info["day_number"]),
+                        "start_hour": 10,
+                        "end_hour": 12,
+                        "activity_note": "Repeated attraction test.",
+                    }
+                    for day_info in days_meta
+                ]
+                if len(dup_slots) == 1:
+                    dup_slots.append(
+                        {
+                            "attraction_record_id": dup_id,
+                            "day_number": 1,
+                            "start_hour": 14,
+                            "end_hour": 16,
+                            "activity_note": "Same-day duplicate test.",
+                        }
+                    )
+                return json.dumps({"slots": dup_slots})
+
             slots: list[dict[str, Any]] = []
             used: set[str] = set()
+            block_rotation = (
+                "local_cuisine_walk",
+                "market_stroll",
+                "leisure_rest",
+                "free_exploration",
+            )
+            block_seq = 0
+            total_days = len(days_meta)
+            pace = str(user_data.get("pace", "balanced"))
+
             for day_info in days_meta:
                 day_num = int(day_info["day_number"])
                 weekday = str(day_info["weekday"])
-                open_pool = [
+                unused_open = [
                     a
                     for a in attractions
                     if weekday not in a.get("closed_days", []) and a["record_id"] not in used
                 ]
-                if not open_pool:
-                    open_pool = [a for a in attractions if weekday not in a.get("closed_days", [])]
-                if not open_pool:
-                    open_pool = attractions
 
-                for slot_idx, (start_h, end_h) in enumerate([(9, 12), (14, 17)]):
-                    if slot_idx < len(open_pool):
-                        pick = open_pool[slot_idx]
+                if total_days == 1:
+                    day_windows = [(10, 12), (14, 17)]
+                    attraction_quota = 2
+                elif day_num == 1:
+                    day_windows = [(14, 17)]
+                    attraction_quota = 1
+                elif day_num == total_days:
+                    day_windows = [(9, 12)]
+                    attraction_quota = 1
+                elif pace == "packed":
+                    day_windows = [(9, 12), (14, 17), (18, 20)]
+                    attraction_quota = 3
+                else:
+                    day_windows = [(9, 12), (14, 17)]
+                    attraction_quota = 2
+
+                for slot_idx, (start_h, end_h) in enumerate(day_windows, start=1):
+                    if slot_idx <= attraction_quota and unused_open:
+                        pick = unused_open.pop(0)
                         used.add(pick["record_id"])
                         slots.append(
                             {
@@ -205,6 +252,21 @@ class FakeLLM:
                                 "end_hour": end_h,
                                 "activity_note": (
                                     f"Explore {pick['name']} in {pick['neighborhood']}."
+                                ),
+                            }
+                        )
+                    else:
+                        block_type = block_rotation[block_seq % len(block_rotation)]
+                        block_seq += 1
+                        slots.append(
+                            {
+                                "attraction_record_id": f"blk_{block_type}_day{day_num}_{slot_idx}",
+                                "day_number": day_num,
+                                "start_hour": start_h,
+                                "end_hour": end_h,
+                                "activity_note": (
+                                    f"Enjoy structured {block_type.replace('_', ' ')} "
+                                    f"in {user_data.get('destination', 'the city')}."
                                 ),
                             }
                         )

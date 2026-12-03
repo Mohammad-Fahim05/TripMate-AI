@@ -59,6 +59,17 @@ class FinalProseOutput(BaseModel):
     travel_tips: list[str] = Field(min_length=1, max_length=6)
 
 
+class RankedTransportOption(BaseModel):
+    """Deterministically scored and ranked valid transport candidate."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rank: int = Field(ge=1)
+    option: TransportOption
+    score: Decimal
+    comparison_reason: str
+
+
 class ValidatedTransportPlan(BaseModel):
     """Grounded transport selection backed by catalog/provider Decimal fares."""
 
@@ -146,6 +157,7 @@ class FinalTripPlanPayload(BaseModel):
     end_date: date
     num_travelers: int
     transport: ValidatedTransportPlan
+    ranked_transport_options: list[RankedTransportOption] = Field(default_factory=list)
     hotel: ValidatedHotelPlan
     itinerary: ValidatedItineraryPlan
     budget_summary: BudgetSummary

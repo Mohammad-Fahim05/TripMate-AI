@@ -25,6 +25,7 @@ if str(BACKEND_DIR) not in sys.path:
 from app.agents.llm_provider import FakeScenario  # noqa: E402
 from app.core.config import Settings  # noqa: E402
 from app.core.decimal_utils import quantize_inr  # noqa: E402
+from app.guardrails.output_verification import is_valid_pacing_block_id  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.services.catalog_service import TripCatalog, load_and_validate_catalog  # noqa: E402
 from app.services.transport_provider import LocalTransportProvider, RailRadarAdapter  # noqa: E402
@@ -67,9 +68,59 @@ def _verify_grounding(plan: dict[str, Any], catalog: TripCatalog) -> bool:
 
     for day in plan["itinerary"]["days"]:
         for slot in day["slots"]:
-            if slot["attraction_record_id"] not in valid_attractions:
+            slot_id = slot["attraction_record_id"]
+            if slot_id not in valid_attractions and not is_valid_pacing_block_id(slot_id):
                 return False
     return True
+
+
+def _verify_sprint1_quality(
+    plan: dict[str, Any],
+    catalog: TripCatalog,
+    request_payload: dict[str, Any],
+) -> list[str]:
+    """Enforce Sprint 1 quality invariants on every completed trip plan."""
+    failures: list[str] = []
+
+    # 1. Zero duplicate attraction/block IDs across days
+    seen_ids: set[str] = set()
+    days = plan["itinerary"]["days"]
+    for day in days:
+        for slot in day["slots"]:
+            rec_id = slot["attraction_record_id"]
+            if rec_id in seen_ids:
+                failures.append(f"duplicate_attraction_across_days:{rec_id}")
+            seen_ids.add(rec_id)
+
+    # 2. Every full middle day (2..N-1) must have >= 2 activities/blocks
+    if len(days) >= 3:
+        for middle_day in days[1:-1]:
+            if len(middle_day["slots"]) < 2:
+                failures.append(f"middle_day_under_paced:day_{middle_day['day_number']}")
+
+    # 3. Distance > 800 km transport policy & rail/flight offering checks
+    route = catalog.get_route(plan["origin_city_id"], plan["destination_city_id"])
+    if route is not None and route.distance_km > Decimal("800"):
+        pref = str(request_payload.get("transport_preference", "any"))
+        raw_allowed = request_payload.get("allowed_modes")
+        allowed_set = (
+            {str(m) for m in raw_allowed}
+            if isinstance(raw_allowed, list) and raw_allowed
+            else ({pref} if pref != "any" else {"train", "bus", "cab", "flight"})
+        )
+        explicitly_bus_or_cab_only = allowed_set.issubset({"bus", "cab"})
+
+        selected_mode = plan["transport"]["option"]["mode"]
+        ranked = plan.get("ranked_transport_options", [])
+        offered_modes = {item["option"]["mode"] for item in ranked} | {selected_mode}
+
+        if not explicitly_bus_or_cab_only:
+            if selected_mode == "bus" or "bus" in offered_modes:
+                failures.append("bus_recommended_over_800km")
+            if not ({"flight", "train"} & offered_modes):
+                failures.append("neither_flight_nor_train_offered_over_800km")
+
+    return failures
 
 
 def _verify_budget_consistency(plan: dict[str, Any], catalog: TripCatalog) -> bool:
@@ -233,6 +284,9 @@ def run_all_scenarios(scenarios_path: Path, report_path: Path) -> int:
                                     extra_ok = False
                 substr = sc.get("expect_violation_substring")
                 if isinstance(substr, str) and not any(substr in v for v in all_violations):
+                    extra_ok = False
+                quality_failures = _verify_sprint1_quality(plan, catalog, req)
+                if quality_failures:
                     extra_ok = False
 
                 scenario_passed = (

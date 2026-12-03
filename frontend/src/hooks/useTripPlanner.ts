@@ -7,6 +7,7 @@ import {
   fetchTripPlan,
   regenerateDay,
   submitTripPlan,
+  switchPlanTransport,
   updateDayActivities,
 } from "../services/api";
 import type {
@@ -100,6 +101,17 @@ export function useRegenerateDay() {
     { planId: string; dayNumber: number; notes?: string }
   >({
     mutationFn: ({ planId, dayNumber, notes }) => regenerateDay(planId, dayNumber, notes ?? ""),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["trip-plan", updated.id], updated);
+      void queryClient.invalidateQueries({ queryKey: ["session-plans"] });
+    },
+  });
+}
+
+export function useSwitchTransport() {
+  const queryClient = useQueryClient();
+  return useMutation<TripPlanDetailResponse, Error, { planId: string; recordId: string }>({
+    mutationFn: ({ planId, recordId }) => switchPlanTransport(planId, recordId),
     onSuccess: (updated) => {
       queryClient.setQueryData(["trip-plan", updated.id], updated);
       void queryClient.invalidateQueries({ queryKey: ["session-plans"] });
