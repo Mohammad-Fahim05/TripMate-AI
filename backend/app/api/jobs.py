@@ -46,7 +46,7 @@ def _to_response(job: PlanningJobModel, db: Session) -> PlanningJobResponse:
         for e in event_rows
     ]
 
-    revision_count = sum(max(0, e.attempt - 1) for e in events)
+    revision_count = sum(1 for e in events if e.step_status == "revision_needed")
     total_duration_ms = sum(e.duration_ms for e in events)
     guardrail_audit = [
         GuardrailAuditEntry(

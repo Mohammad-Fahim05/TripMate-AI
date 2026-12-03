@@ -154,6 +154,7 @@ def create_trip_plan(
         catalog=catalog,
         transport_provider=request.app.state.transport_provider,
         checkpointer_manager=request.app.state.checkpointer_manager,
+        fake_scenario=getattr(request.app.state, "fake_scenario", "valid"),
     )
 
     return TripPlanCreateResponse(

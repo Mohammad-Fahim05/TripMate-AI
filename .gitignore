@@ -21,6 +21,8 @@ node_modules/
 frontend/dist/
 frontend/.vite/
 coverage/
+.coverage
+.coverage.*
 
 # SQLite & local runtime storage
 *.db

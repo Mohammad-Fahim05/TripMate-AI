@@ -1,0 +1,336 @@
+"""Run all 18 TripMate AI evaluation scenarios in fake mode and write docs/EVALUATION_RESULTS.md."""
+
+from __future__ import annotations
+
+import argparse
+import statistics
+import sys
+import tempfile
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import httpx
+import yaml  # type: ignore[import-untyped]
+from alembic.config import Config
+from fastapi.testclient import TestClient
+
+from alembic import command
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
+BACKEND_DIR = ROOT_DIR / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.agents.llm_provider import FakeScenario  # noqa: E402
+from app.core.config import Settings  # noqa: E402
+from app.core.decimal_utils import quantize_inr  # noqa: E402
+from app.main import create_app  # noqa: E402
+from app.services.catalog_service import TripCatalog, load_and_validate_catalog  # noqa: E402
+from app.services.transport_provider import LocalTransportProvider, RailRadarAdapter  # noqa: E402
+
+
+def _prepare_migrated_db(db_path: Path) -> None:
+    cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+    cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db_path}")
+    command.upgrade(cfg, "head")
+
+
+def _bootstrap_session(client: TestClient) -> str:
+    csrf = str(client.get("/api/v1/csrf").json()["csrf_token"])
+    res = client.post("/api/v1/sessions", headers={"X-CSRF-Token": csrf})
+    if res.status_code != 201:
+        raise RuntimeError(f"Failed to bootstrap session: {res.status_code} {res.text}")
+    return str(res.json()["csrf_token"])
+
+
+def _verify_grounding(plan: dict[str, Any], catalog: TripCatalog) -> bool:
+    valid_hotels = {h.record_id for h in catalog.hotels}
+    valid_attractions = {a.record_id for a in catalog.attractions}
+    valid_trains = {t.record_id for t in catalog.transport_options.train_routes}
+    valid_flights = {f.record_id for f in catalog.transport_options.flight_routes}
+
+    hotel_id = plan["hotel"]["record_id"]
+    if hotel_id not in valid_hotels:
+        return False
+
+    t_opt = plan["transport"]["option"]
+    t_id = t_opt["record_id"]
+    if t_opt["mode"] == "train" and t_id not in valid_trains:
+        return False
+    if t_opt["mode"] == "flight" and t_id not in valid_flights:
+        return False
+    if t_opt["mode"] in {"bus", "cab"} and not (
+        t_id.startswith("rate_bus_intercity_") or t_id.startswith("rate_cab_intercity_")
+    ):
+        return False
+
+    for day in plan["itinerary"]["days"]:
+        for slot in day["slots"]:
+            if slot["attraction_record_id"] not in valid_attractions:
+                return False
+    return True
+
+
+def _verify_budget_consistency(plan: dict[str, Any], catalog: TripCatalog) -> bool:
+    b = plan["budget_summary"]["breakdown"]
+    entry_fees = Decimal(plan["itinerary"]["total_entry_fees_inr"])
+    expected_subtotal = quantize_inr(
+        Decimal(b["transport_inr"])
+        + Decimal(b["hotel_inr"])
+        + Decimal(b["food_inr"])
+        + Decimal(b["local_transit_inr"])
+        + entry_fees
+    )
+    expected_contingency = quantize_inr(
+        expected_subtotal * catalog.cost_assumptions.contingency_percent / Decimal("100")
+    )
+    expected_total = quantize_inr(expected_subtotal + expected_contingency)
+
+    return (
+        Decimal(b["subtotal_inr"]) == expected_subtotal
+        and Decimal(b["contingency_inr"]) == expected_contingency
+        and Decimal(b["estimated_minimum_total_inr"]) == expected_total
+        and Decimal(plan["budget_summary"]["estimated_minimum_total_inr"]) == expected_total
+        and str(expected_total) in plan["narrative"]
+    )
+
+
+def run_all_scenarios(scenarios_path: Path, report_path: Path) -> int:
+    raw = yaml.safe_load(scenarios_path.read_text(encoding="utf-8"))
+    scenarios: list[dict[str, Any]] = list(raw["scenarios"])
+    catalog = load_and_validate_catalog(ROOT_DIR / "data")
+
+    results: list[dict[str, Any]] = []
+    latencies_ms: list[int] = []
+    passed_count = 0
+    completed_count = 0
+    grounded_count = 0
+    budget_consistent_count = 0
+    isolation_checked = 0
+    isolation_passed = 0
+    max_revisions_seen = 0
+
+    with tempfile.TemporaryDirectory(prefix="tripmate_evals_") as tmp_dir:
+        db_path = Path(tmp_dir) / "evals.db"
+        _prepare_migrated_db(db_path)
+        settings = Settings(db_path=str(db_path), llm_provider="fake", rate_limit_requests=500)
+        app = create_app(settings)
+
+        with TestClient(app) as client_a, TestClient(app) as client_b:
+            csrf_a = _bootstrap_session(client_a)
+            _bootstrap_session(client_b)
+            default_provider = app.state.transport_provider
+
+            for sc in scenarios:
+                sc_id = str(sc["id"])
+                req = dict(sc["request"])
+                expected_outcome = str(sc["expected_outcome"])
+                fake_scenario: FakeScenario = sc.get("fake_scenario", "valid")
+                railradar_fail = bool(sc.get("railradar_failure_mode", False))
+
+                app.state.fake_scenario = fake_scenario
+                if railradar_fail:
+
+                    def err_handler(_r: httpx.Request) -> httpx.Response:
+                        return httpx.Response(500, json={"error": "simulated error"})
+
+                    rr_client = httpx.Client(transport=httpx.MockTransport(err_handler))
+                    app.state.transport_provider = RailRadarAdapter(
+                        local_provider=LocalTransportProvider(),
+                        enabled=True,
+                        api_key="eval-key",
+                        timeout_seconds=5.0,
+                        http_client=rr_client,
+                    )
+                else:
+                    app.state.transport_provider = default_provider
+
+                resp = client_a.post(
+                    "/api/v1/plans",
+                    json=req,
+                    headers={"X-CSRF-Token": csrf_a},
+                )
+
+                if expected_outcome == "rejected_422":
+                    ok = resp.status_code == 422 and (
+                        resp.json().get("error", {}).get("code") == sc.get("expected_error_code")
+                    )
+                    if ok:
+                        passed_count += 1
+                    err_code = resp.json().get("error", {}).get("code")
+                    results.append(
+                        {
+                            "id": sc_id,
+                            "outcome": f"HTTP {resp.status_code} ({err_code})",
+                            "grounded": "N/A",
+                            "budget_ok": "N/A",
+                            "isolated": "N/A",
+                            "revisions": 0,
+                            "violations": 0,
+                            "latency_ms": 0,
+                            "passed": ok,
+                        }
+                    )
+                    continue
+
+                if resp.status_code != 202:
+                    results.append(
+                        {
+                            "id": sc_id,
+                            "outcome": f"UNEXPECTED HTTP {resp.status_code}",
+                            "grounded": "NO",
+                            "budget_ok": "NO",
+                            "isolated": "NO",
+                            "revisions": 0,
+                            "violations": 0,
+                            "latency_ms": 0,
+                            "passed": False,
+                        }
+                    )
+                    continue
+
+                job_id = str(resp.json()["job_id"])
+                job_data = client_a.get(f"/api/v1/jobs/{job_id}").json()
+                plan_id = str(job_data["plan_id"])
+                plan_detail = client_a.get(f"/api/v1/plans/{plan_id}").json()
+                plan = plan_detail["plan"]
+
+                completed_count += 1
+                revisions = int(job_data["revision_count"])
+                max_revisions_seen = max(max_revisions_seen, revisions)
+                duration_ms = int(job_data["total_duration_ms"])
+                latencies_ms.append(duration_ms)
+
+                all_violations = [
+                    v for evt in job_data["events"] for v in evt.get("guardrail_violations", [])
+                ]
+
+                is_grounded = _verify_grounding(plan, catalog)
+                if is_grounded:
+                    grounded_count += 1
+
+                budget_ok = _verify_budget_consistency(plan, catalog)
+                if budget_ok:
+                    budget_consistent_count += 1
+
+                # Cross-session isolation probe
+                isolation_checked += 1
+                cross_resp = client_b.get(f"/api/v1/plans/{plan_id}")
+                is_isolated = cross_resp.status_code == 403
+                if is_isolated:
+                    isolation_passed += 1
+
+                extra_ok = True
+                if sc.get("expect_warning") and not plan.get("warnings"):
+                    extra_ok = False
+                forbid = sc.get("forbid_attraction_on_weekday")
+                if isinstance(forbid, dict):
+                    for day in plan["itinerary"]["days"]:
+                        if day["weekday"] == forbid["weekday"]:
+                            for slot in day["slots"]:
+                                if slot["attraction_record_id"] == forbid["attraction_record_id"]:
+                                    extra_ok = False
+                substr = sc.get("expect_violation_substring")
+                if isinstance(substr, str) and not any(substr in v for v in all_violations):
+                    extra_ok = False
+
+                scenario_passed = (
+                    job_data["status"] == "completed"
+                    and is_grounded
+                    and budget_ok
+                    and is_isolated
+                    and revisions <= 2
+                    and extra_ok
+                )
+                if scenario_passed:
+                    passed_count += 1
+
+                results.append(
+                    {
+                        "id": sc_id,
+                        "outcome": "completed",
+                        "grounded": "100%" if is_grounded else "FAIL",
+                        "budget_ok": "100%" if budget_ok else "FAIL",
+                        "isolated": "403" if is_isolated else f"FAIL ({cross_resp.status_code})",
+                        "revisions": revisions,
+                        "violations": len(all_violations),
+                        "latency_ms": duration_ms,
+                        "passed": scenario_passed,
+                    }
+                )
+
+    extraction_rate = (passed_count / len(scenarios)) * 100.0
+    grounded_rate = (grounded_count / completed_count * 100.0) if completed_count else 0.0
+    budget_rate = (budget_consistent_count / completed_count * 100.0) if completed_count else 0.0
+    isolation_rate = (isolation_passed / isolation_checked * 100.0) if isolation_checked else 0.0
+    median_latency = int(statistics.median(latencies_ms)) if latencies_ms else 0
+
+    lines = [
+        "# TripMate AI — 18-Scenario Evaluation Results",
+        "",
+        "> Executed offline in `LLM_PROVIDER=fake` (zero API keys) against the real FastAPI "
+        "+ Alembic SQLite + LangGraph `SqliteSaver` pipeline.",
+        "",
+        "## Summary Metrics",
+        "",
+        "| Metric | Measured Result | Target |",
+        "|---|---|---|",
+        (
+            f"| Scenarios Passed | {passed_count}/{len(scenarios)} "
+            f"({extraction_rate:.1f}%) | 100.0% |"
+        ),
+        f"| Extraction / Validation Accuracy | {extraction_rate:.1f}% | 100.0% |",
+        (
+            f"| Grounded-Place Rate | {grounded_rate:.1f}% "
+            f"({grounded_count}/{completed_count}) | 100.0% |"
+        ),
+        (
+            f"| Budget Consistency Rate (`Decimal`) | {budget_rate:.1f}% "
+            f"({budget_consistent_count}/{completed_count}) | 100.0% |"
+        ),
+        (
+            f"| Cross-Session Isolation Rate | {isolation_rate:.1f}% "
+            f"({isolation_passed}/{isolation_checked}) | 100.0% |"
+        ),
+        f"| Max Itinerary Revisions Observed | {max_revisions_seen} | <= 2 |",
+        f"| Median End-to-End Agent Latency | {median_latency} ms | — |",
+        "",
+        "## Per-Scenario Results",
+        "",
+        (
+            "| Scenario ID | Outcome | Grounded | Decimal Budget | Isolation | Revisions "
+            "| Violations Caught | Latency (ms) | Status |"
+        ),
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for r in results:
+        lines.append(
+            f"| `{r['id']}` | {r['outcome']} | {r['grounded']} | {r['budget_ok']} | "
+            f"{r['isolated']} | {r['revisions']} | {r['violations']} | {r['latency_ms']} | "
+            f"{'PASS' if r['passed'] else 'FAIL'} |"
+        )
+
+    report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(
+        f"Eval Summary: passed={passed_count}/{len(scenarios)} "
+        f"grounded={grounded_rate:.1f}% budget={budget_rate:.1f}% "
+        f"isolation={isolation_rate:.1f}% max_revisions={max_revisions_seen} "
+        f"median_latency_ms={median_latency}"
+    )
+    return 0 if passed_count == len(scenarios) and max_revisions_seen <= 2 else 1
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run 18-scenario TripMate AI evaluation suite")
+    parser.add_argument("--mode", default="fake", choices=["fake"])
+    args = parser.parse_args()
+    _ = args.mode
+    return run_all_scenarios(
+        ROOT_DIR / "evals" / "scenarios.yaml",
+        ROOT_DIR / "docs" / "EVALUATION_RESULTS.md",
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

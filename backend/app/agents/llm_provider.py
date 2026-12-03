@@ -17,6 +17,8 @@ FakeScenario = Literal[
     "prompt_injection",
     "hallucinated_place_id",
     "hallucinated_price",
+    "bad_itinerary_once",
+    "bad_itinerary_always",
 ]
 
 
@@ -144,6 +146,23 @@ class FakeLLM:
         if agent_name == "itinerary":
             days_meta: list[dict[str, Any]] = user_data.get("days_meta", [])
             attractions: list[dict[str, Any]] = user_data.get("candidates", [])
+            if self.scenario == "bad_itinerary_always" or (
+                self.scenario == "bad_itinerary_once" and attempt == 1
+            ):
+                first_id = attractions[0]["record_id"] if attractions else "att_agr_01"
+                return json.dumps(
+                    {
+                        "slots": [
+                            {
+                                "attraction_record_id": first_id,
+                                "day_number": 1,
+                                "start_hour": 12,
+                                "end_hour": 9,  # Invalid inverted hours!
+                                "activity_note": "Invalid time window.",
+                            }
+                        ]
+                    }
+                )
             if self.scenario == "hallucinated_place_id":
                 return json.dumps(
                     {

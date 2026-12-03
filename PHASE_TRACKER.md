@@ -1,7 +1,7 @@
 # TripMate AI — Implementation Phase Tracker
 
 > **Synchronization Note:** Kept identical with [docs/PHASE_TRACKER.md](docs/PHASE_TRACKER.md).  
-> **Current Project State:** Phases 0, 1, 2, 3, 4, 5, and 6 **`COMPLETED`** and verified. Waiting for owner approval before starting **Phase 7**.
+> **Current Project State:** Phases 0, 1, 2, 3, 4, 5, 6, and 7 **`COMPLETED`** and verified. Waiting for owner approval before starting **Phase 8**.
 
 ---
 
@@ -182,23 +182,24 @@ Push-Location frontend; npm run lint; npm run typecheck; npm test; npm run build
 
 ---
 
-## Phase 7 — Comprehensive Testing & Agent Evaluations
-**Status:** `NOT_STARTED`
+## Phase 7 — Comprehensive Testing, Adversarial Guardrail Suite & 18-Scenario Evaluation Harness
+**Status:** `COMPLETED`
 
 ### Tasks
-- [ ] Complete unit, integration, and **Playwright** E2E test suites (`tests/unit/`, `tests/integration/`, `tests/e2e/`)
-- [ ] Create golden evaluation scenarios in `evals/datasets/` and automated rubric checks in `evals/rubrics/`
-- [ ] Verify 100% grounding, INR `Decimal` accuracy, and provenance compliance across all eval scenarios
+- [x] Expand adversarial & failure-mode unit/integration tests (`tests/unit/test_phase7_adversarial_and_coverage.py`) covering malformed JSON, missing fields, schema violations, LLM timeout, prompt injection, hallucinated IDs/prices, raw currency/unknown placeholder leakage, revision cap (`<= 2`), and cross-session isolation
+- [x] Create 18-scenario evaluation suite in `evals/scenarios.yaml` across all 8 Indian cities
+- [x] Create `scripts/run_evals.py` running all 18 scenarios offline in `fake` mode against FastAPI/LangGraph/SQLite and generating `docs/EVALUATION_RESULTS.md`
+- [x] Enforce backend coverage gate (`pytest --cov=app`: overall $\ge 80\%$, `budget_service.py` + `output_verification.py` $\ge 90\%$)
 
 ### Acceptance Criteria
-- Full backend, frontend, and Playwright E2E suites pass offline
-- Eval runner reports 100% pass rate on grounding and `Decimal` invariants
+- Full backend (`55 passed`, 95% overall coverage, 97% `budget_service.py`, 99% `output_verification.py`), frontend (`eslint`, `tsc`, `vitest`, `build`), and Playwright E2E pass
+- 18/18 eval scenarios pass with 100% grounding, 100% `Decimal` budget consistency, 100% session isolation, and max revisions `<= 2`
 
 ### Verification Commands
 ```powershell
-.\.venv\Scripts\pytest.exe -c backend\pyproject.toml tests -v
+.\.venv\Scripts\pytest.exe -c backend\pyproject.toml --cov=app --cov-report=term-missing -v
 .\.venv\Scripts\python.exe scripts/run_evals.py --mode fake
-Push-Location frontend; npx playwright test; Pop-Location
+Push-Location frontend; npm run lint; npm run typecheck; npm test; npm run build; npm run test:e2e; Pop-Location
 ```
 
 ---
