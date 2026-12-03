@@ -2,6 +2,7 @@ import { AlertTriangle } from "lucide-react";
 import { useState } from "react";
 import { ApiClientError } from "../services/api";
 import type { BudgetSummary, DestinationSummary, TripPlanCreateRequest } from "../types/trip";
+import { formatInr } from "../utils/currency";
 
 type TransportMode = "train" | "bus" | "cab" | "flight";
 const ALL_MODES: readonly TransportMode[] = ["train", "bus", "cab", "flight"];
@@ -105,25 +106,25 @@ export function TripPlannerForm({
   }
 
   const inputClass =
-    "w-full rounded-full border-2 border-[#DBDBDB] bg-white px-4 py-2.5 text-sm text-[#38424D] transition focus:border-[#EEC41E] focus:outline-none";
+    "w-full rounded-full border-2 border-[#DBDBDB] bg-white px-4 py-2.5 text-sm text-[#38424D] transition focus:border-[#EEC41E] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#38424D]";
 
   return (
     <form
       onSubmit={handleSubmit}
       noValidate
-      className="rounded-3xl border border-slate-100 bg-white p-6 shadow-traveland-card sm:p-8"
+      className="rounded-3xl border border-slate-100 bg-white p-5 shadow-traveland-card sm:p-8"
     >
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <span className="inline-block rounded-full bg-[#EEC41E]/20 px-3 py-0.5 text-xs font-semibold text-[#38424D]">
-            INR Decimal Planner
+          <span className="inline-block rounded-full bg-[#EEC41E] px-3 py-0.5 text-xs font-bold text-[#38424D]">
+            Transparent INR Planner
           </span>
           <h2 className="mt-1.5 text-xl font-bold text-[#38424D]">
-            Configure Your Offline-Verified Trip
+            Customize Your India Trip
           </h2>
         </div>
         <span className="text-xs text-[#747E88]">
-          Zero live network calls · Dates required explicitly
+          Curated routes &amp; stays · Travel dates required
         </span>
       </div>
 
@@ -243,7 +244,7 @@ export function TripPlannerForm({
                   type="checkbox"
                   checked={active}
                   onChange={() => toggleMode(mode)}
-                  className="accent-[#EEC41E]"
+                  className="accent-[#EEC41E] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
                 />
                 {mode}
               </label>
@@ -270,7 +271,7 @@ export function TripPlannerForm({
           type="checkbox"
           checked={continueAnyway}
           onChange={(e) => setContinueAnyway(e.target.checked)}
-          className="h-4 w-4 accent-[#EEC41E]"
+          className="h-4 w-4 accent-[#EEC41E] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
         />
         <span>Continue anyway if budget is below estimated minimum</span>
       </label>
@@ -290,25 +291,27 @@ export function TripPlannerForm({
           className="mt-4 rounded-2xl border-2 border-[#EEC41E] bg-[#EEC41E]/10 p-4 text-xs text-[#38424D]"
         >
           <div className="flex items-start gap-2.5">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D9B115]" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#8A6D05]" />
             <div className="space-y-2">
               <p className="font-bold">Low-Budget Feasibility Warning</p>
               <p className="text-[#747E88]">{insufficientBudget.warning_message}</p>
-              <div className="grid grid-cols-2 gap-2 rounded-xl bg-white p-3 font-mono text-[11px] sm:grid-cols-3">
-                <span>Transport: ₹{insufficientBudget.breakdown.transport_inr}</span>
-                <span>Hotel: ₹{insufficientBudget.breakdown.hotel_inr}</span>
-                <span>Food: ₹{insufficientBudget.breakdown.food_inr}</span>
-                <span>Local Transit: ₹{insufficientBudget.breakdown.local_transit_inr}</span>
-                <span>Contingency: ₹{insufficientBudget.breakdown.contingency_inr}</span>
+              <div className="grid grid-cols-1 gap-2 rounded-xl bg-white p-3 font-mono text-[11px] sm:grid-cols-3">
+                <span>Transport: {formatInr(insufficientBudget.breakdown.transport_inr)}</span>
+                <span>Hotel: {formatInr(insufficientBudget.breakdown.hotel_inr)}</span>
+                <span>Food: {formatInr(insufficientBudget.breakdown.food_inr)}</span>
+                <span>
+                  Local Transit: {formatInr(insufficientBudget.breakdown.local_transit_inr)}
+                </span>
+                <span>Contingency: {formatInr(insufficientBudget.breakdown.contingency_inr)}</span>
                 <span className="font-bold">
-                  Est. Min: ₹{insufficientBudget.estimated_minimum_total_inr}
+                  Est. Min: {formatInr(insufficientBudget.estimated_minimum_total_inr)}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={handleContinueAnywaySubmit}
                 disabled={isSubmitting}
-                className="rounded-full bg-[#38424D] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#EEC41E] hover:text-[#38424D]"
+                className="rounded-full bg-[#38424D] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#EEC41E] hover:text-[#38424D] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
               >
                 Continue Anyway
               </button>
@@ -328,7 +331,7 @@ export function TripPlannerForm({
         <button
           type="submit"
           disabled={isSubmitting || destinations.length === 0}
-          className="rounded-full bg-[#EEC41E] px-7 py-3 text-sm font-semibold text-[#38424D] shadow-traveland-gold transition hover:bg-[#D9B115] disabled:opacity-50"
+          className="rounded-full bg-[#EEC41E] px-7 py-3 text-sm font-bold text-[#38424D] shadow-traveland-gold transition hover:bg-[#D9B115] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none disabled:opacity-50"
         >
           {isSubmitting ? "Submitting..." : "Plan Trip"}
         </button>

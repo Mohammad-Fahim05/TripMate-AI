@@ -17,6 +17,7 @@ export interface AttractionSummary {
   category: string;
   neighborhood: string;
   entry_fee_inr: string;
+  foreign_fee_inr?: string | null;
   closed_days: string[];
   provenance: Provenance;
 }
@@ -179,6 +180,7 @@ export interface ValidatedActivitySlot {
   start_hour: number;
   end_hour: number;
   entry_fee_per_person_inr: string;
+  foreign_fee_inr?: string | null;
   group_entry_fee_inr: string;
   latitude: number;
   longitude: number;

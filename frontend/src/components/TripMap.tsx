@@ -48,9 +48,10 @@ export function TripMap({ hotel, itinerary }: TripMapProps) {
           points.push(coord);
           dayPoints.push(coord);
 
+          const textColor = color === "#EEC41E" ? "#38424D" : "#fff";
           const icon = L.divIcon({
             className: "tripmate-day-marker",
-            html: `<span style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:9999px;background:${color};color:#fff;font-size:11px;font-weight:700;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);">D${day.day_number}</span>`,
+            html: `<span style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:9999px;background:${color};color:${textColor};font-size:11px;font-weight:700;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);">D${day.day_number}</span>`,
             iconSize: [24, 24],
             iconAnchor: [12, 12],
           });
@@ -99,8 +100,9 @@ export function TripMap({ hotel, itinerary }: TripMapProps) {
       </div>
       <div
         ref={containerRef}
-        aria-label="Trip Map"
-        className="h-72 w-full overflow-hidden rounded-xl border border-slate-200 bg-[#F9FAFB]"
+        role="region"
+        aria-label={`Interactive trip map showing ${hotel.name} in ${hotel.neighborhood} and attractions for ${itinerary.days.length} day itinerary`}
+        className="h-72 w-full overflow-hidden rounded-xl border border-slate-200 bg-[#F9FAFB] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
       />
     </div>
   );

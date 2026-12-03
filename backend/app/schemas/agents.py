@@ -116,6 +116,7 @@ class ValidatedActivitySlot(BaseModel):
     start_hour: int
     end_hour: int
     entry_fee_per_person_inr: Decimal
+    foreign_fee_inr: Decimal | None = None
     group_entry_fee_inr: Decimal
     latitude: float
     longitude: float

@@ -21,6 +21,7 @@ class AttractionSummary(BaseModel):
     category: str
     neighborhood: str
     entry_fee_inr: Decimal
+    foreign_fee_inr: Decimal | None = None
     closed_days: list[str]
     provenance: Provenance
 
@@ -69,6 +70,7 @@ def list_city_attractions(city_id: str, request: Request) -> list[AttractionSumm
             category=a.category,
             neighborhood=a.neighborhood,
             entry_fee_inr=a.entry_fee_inr,
+            foreign_fee_inr=a.foreign_fee_inr,
             closed_days=a.closed_days,
             provenance=a.provenance,
         )

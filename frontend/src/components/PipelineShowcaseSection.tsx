@@ -2,27 +2,27 @@ import { BedDouble, CalendarCheck2, FileCheck2, Train } from "lucide-react";
 
 const AGENTS = [
   {
-    name: "Transport Agent",
-    role: "Layered Rail, Bus, Cab & Flight Selection",
-    desc: "Evaluates offline catalog fares and optional RailRadar schedules while attaching exact Decimal INR costs.",
+    name: "1. Route Discovery",
+    role: "Compare Trains, Buses, Cabs & Flights",
+    desc: "Filters practical travel modes by distance and compares travel times alongside realistic INR round-trip fares.",
     Icon: Train,
   },
   {
-    name: "Hotel Agent",
+    name: "2. Stay Matching",
     role: "Tier-Matched Grounded Accommodations",
-    desc: "Selects verified hotels, guesthouses, or hostels in parallel and calculates rooms × nights in Decimal.",
+    desc: "Picks verified hotels, guesthouses, or hostels in central neighborhoods matched to your group size and comfort tier.",
     Icon: BedDouble,
   },
   {
-    name: "Itinerary Agent",
+    name: "3. Smart Day Plans",
     role: "Conflict-Free Multi-Day Scheduling",
-    desc: "Builds day-by-day plans checked against attraction closed days, opening windows, and time overlaps.",
+    desc: "Arranges attractions in sensible time windows, respecting weekly closed days and including relaxed pacing blocks.",
     Icon: CalendarCheck2,
   },
   {
-    name: "Final Response Agent",
-    role: "Placeholder-Safe Narrative Synthesis",
-    desc: "Fills verified narrative templates strictly from BudgetSummary totals with zero hallucinated digits.",
+    name: "4. Cost Check",
+    role: "Honest INR Totals & Cost Levers",
+    desc: "Calculates transport, stay, food, transit, entry fees, and 10% buffer together with honest low-to-high budget ranges.",
     Icon: FileCheck2,
   },
 ] as const;
@@ -32,15 +32,15 @@ export function PipelineShowcaseSection() {
     <section id="pipeline" className="no-print bg-white py-16">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <div className="mx-auto mb-12 max-w-2xl text-center">
-          <span className="inline-block rounded-full bg-[#EEC41E]/20 px-3.5 py-1 text-xs font-semibold tracking-wider text-[#38424D] uppercase">
-            LangGraph Architecture
+          <span className="inline-block rounded-full bg-[#EEC41E] px-3.5 py-1 text-xs font-bold tracking-wider text-[#38424D] uppercase">
+            How It Works
           </span>
           <h2 className="mt-3 text-3xl font-bold text-[#38424D]">
-            Four Guardrail-Enforced AI Agents
+            How It Works — Step by Step
           </h2>
           <p className="mt-2 text-sm text-[#747E88]">
-            Every agent output passes Pydantic schema validation, catalog ID grounding, and
-            server-side Decimal verification before persistence.
+            Every itinerary is checked against real opening days, curated places, and transparent
+            INR budget calculations.
           </p>
         </div>
 
@@ -54,7 +54,7 @@ export function PipelineShowcaseSection() {
                 <Icon className="h-7 w-7" />
               </div>
               <h3 className="mt-5 text-base font-bold text-[#38424D]">{name}</h3>
-              <p className="mt-1 text-xs font-semibold text-[#D9B115]">{role}</p>
+              <p className="mt-1 text-xs font-semibold text-[#8A6D05]">{role}</p>
               <p className="mt-2 text-xs leading-relaxed text-[#747E88]">{desc}</p>
             </div>
           ))}

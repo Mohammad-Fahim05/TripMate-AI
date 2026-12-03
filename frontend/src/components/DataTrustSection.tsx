@@ -12,7 +12,7 @@ const STAT_TILES = [
     curve: "rounded-tl-[25px] rounded-br-[25px]",
   },
   {
-    value: "40",
+    value: "104",
     label: "Grounded Attractions",
     sub: "Verified coordinates, closed-day schedules & INR entry fees",
     curve: "rounded-tr-[25px] rounded-bl-[25px]",
@@ -60,7 +60,7 @@ export function DataTrustSection() {
                 key={tile.label}
                 className={`${tile.curve} border border-slate-100 bg-white p-5 shadow-traveland-card`}
               >
-                <p className="text-3xl font-bold text-[#EEC41E]">{tile.value}</p>
+                <p className="text-3xl font-bold text-[#38424D]">{tile.value}</p>
                 <p className="mt-1 text-sm font-semibold text-[#38424D]">{tile.label}</p>
                 <p className="mt-1 text-xs leading-relaxed text-[#747E88]">{tile.sub}</p>
               </div>

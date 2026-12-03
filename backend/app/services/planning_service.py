@@ -353,6 +353,7 @@ def _validate_single_day_slots(
                 start_hour=item.start_hour,
                 end_hour=item.end_hour,
                 entry_fee_per_person_inr=attraction.entry_fee_inr,
+                foreign_fee_inr=attraction.foreign_fee_inr,
                 group_entry_fee_inr=group_fee,
                 latitude=attraction.latitude,
                 longitude=attraction.longitude,

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { JobProgressPanel } from "./components/JobProgressPanel";
 import { ProvenanceBadge } from "./components/ProvenanceBadge";
 import type { HealthResponse } from "./types/health";
 import type {
@@ -159,11 +160,29 @@ const MOCK_PLAN_DETAIL: TripPlanDetailResponse = {
               start_hour: 9,
               end_hour: 12,
               entry_fee_per_person_inr: "100.00",
+              foreign_fee_inr: "550.00",
               group_entry_fee_inr: "200.00",
               latitude: 26.9855,
               longitude: 75.8513,
               provenance: "ESTIMATE",
               activity_note: "Visit Amer Fort.",
+            },
+            {
+              attraction_record_id: "att_free_sample",
+              name: "Hawa Mahal Exterior Walk",
+              category: "heritage",
+              neighborhood: "Old City",
+              day_number: 1,
+              trip_date: "2026-12-10",
+              start_hour: 14,
+              end_hour: 16,
+              entry_fee_per_person_inr: "0.00",
+              foreign_fee_inr: "1100.00",
+              group_entry_fee_inr: "0.00",
+              latitude: 26.9239,
+              longitude: 75.8267,
+              provenance: "ESTIMATE",
+              activity_note: "Free architectural walk for Indian citizens.",
             },
           ],
         },
@@ -231,7 +250,67 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     expect(screen.getByText("DEMO")).toBeInTheDocument();
   });
 
-  it("renders TraveLand sections, destination quick-select, and validates missing dates", async () => {
+  it("shows human-friendly progress and hides telemetry inside collapsed Technical Details drawer", () => {
+    render(
+      <JobProgressPanel
+        job={{
+          id: "job-ui-1",
+          session_id: "sess-1",
+          status: "completed",
+          progress_percent: 100,
+          current_step: "completed",
+          plan_id: "plan-1",
+          progress_metadata: {},
+          revision_count: 1,
+          total_duration_ms: 42,
+          guardrail_audit: [
+            {
+              agent_name: "itinerary_agent",
+              step_status: "repaired",
+              attempt: 2,
+              violations: ["grounding_violation:fake_id"],
+              created_at: "2026-12-03T05:00:00Z",
+            },
+          ],
+          error_message: null,
+          events: [
+            {
+              id: "evt-1",
+              agent_name: "transport_agent",
+              step_status: "passed",
+              attempt: 1,
+              duration_ms: 15,
+              guardrail_violations: [],
+              metadata: {},
+              created_at: "2026-12-03T05:00:00Z",
+            },
+          ],
+          created_at: "2026-12-03T05:00:00Z",
+          updated_at: "2026-12-03T05:00:00Z",
+          started_at: "2026-12-03T05:00:00Z",
+          completed_at: "2026-12-03T05:00:00Z",
+        }}
+      />
+    );
+
+    expect(screen.getByText("Trip Plan Ready")).toBeInTheDocument();
+    expect(screen.getByText("Finding best routes...")).toBeInTheDocument();
+    expect(screen.getByText("Selecting stays...")).toBeInTheDocument();
+    expect(screen.getByText("Building daily itinerary...")).toBeInTheDocument();
+
+    // Raw millisecond and guardrail details remain collapsed initially
+    expect(screen.queryByText(/Total time: 42 ms/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/grounding_violation:fake_id/i)).not.toBeInTheDocument();
+
+    const toggleBtn = screen.getByRole("button", { name: /Technical & Guardrail Details/i });
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText(/Revisions: 1 · Total time: 42 ms/i)).toBeInTheDocument();
+    expect(screen.getByText(/grounding_violation:fake_id/i)).toBeInTheDocument();
+  });
+
+  it("renders TraveLand sections, consumer copy, destination quick-select, and validates missing dates", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url =
         typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -250,6 +329,15 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       expect(screen.getByText(/API OK \(0\.1\.0\)/i)).toBeInTheDocument();
     });
 
+    expect(
+      screen.getByRole("heading", {
+        name: /Plan a Realistic, Budget-Checked India Trip in Minutes/i,
+      })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Curated routes, transparent INR estimates, and day-by-day itineraries/i)
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "How It Works" }).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("OpenStreetMap contributors (ODbL)", { exact: false })).toBeInTheDocument();
 
     // Destination quick-select card updates planner Destination City
@@ -440,24 +528,35 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
 
     render(<App />);
 
-    // Auto-restored plan from session history renders budget range, contingency & positive phrasing
+    // Auto-restored plan from session history renders Trip Cost Estimate, Indian INR formatting & Free label
     await waitFor(() => {
-      expect(screen.getAllByText(/INR 9570\.00/i).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(/₹9,570/i).length).toBeGreaterThanOrEqual(1);
     });
-    expect(screen.getByText(/Range: ₹8613\.00 – ₹11005\.50/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Trip Cost Estimate" })).toBeInTheDocument();
+    expect(
+      screen.getByText(/Based on typical local rates · Reviewed Dec 2026/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Range: ₹8,613 – ₹11,006/i)).toBeInTheDocument();
     expect(screen.getByText(/Contingency \(10%\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/₹10430\.00 under your ₹20000\.00 budget/i)).toBeInTheDocument();
+    expect(screen.getByText(/₹10,430 under your ₹20,000 budget/i)).toBeInTheDocument();
     expect(screen.getByText("Amer Fort")).toBeInTheDocument();
+    expect(screen.getByText("Free")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Free for Indian citizens · Foreign nationals: ₹1,100/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: /Interactive trip map showing Moustache Hostel Jaipur/i })
+    ).toBeInTheDocument();
 
     // Open Session History drawer and verify saved plan appears
     fireEvent.click(screen.getByRole("button", { name: /session history/i }));
     expect(await screen.findByText(/session trip history/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /close session history/i }));
 
-    // Remove activity and verify PATCH updates Decimal total in UI
+    // Remove activity and verify PATCH updates INR total in UI
     fireEvent.click(screen.getByRole("button", { name: "Remove Amer Fort" }));
     await waitFor(() => {
-      expect(screen.getAllByText(/INR 9350\.00/i).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(/₹9,350/i).length).toBeGreaterThanOrEqual(1);
     });
 
     // Switch transport mode -> triggers over-budget positive phrasing + Fit My Budget levers
@@ -465,17 +564,17 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       screen.getByRole("button", { name: "Select transport bus rate_bus_intercity_delhi_jaipur" })
     );
     await waitFor(() => {
-      expect(screen.getAllByText(/INR 7185\.00/i).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(/₹7,185/i).length).toBeGreaterThanOrEqual(1);
     });
-    expect(screen.getByText(/₹1185\.00 over your ₹6000\.00 budget/i)).toBeInTheDocument();
+    expect(screen.getByText(/₹1,185 over your ₹6,000 budget/i)).toBeInTheDocument();
     expect(screen.getByText(/Fit My Budget/i)).toBeInTheDocument();
 
-    // Apply savings lever via POST /apply-lever -> updates total to INR 5500.00
+    // Apply savings lever via POST /apply-lever -> updates total to ₹5,500
     fireEvent.click(
       screen.getByRole("button", { name: "Apply lever switch_transport:trn_del_jai" })
     );
     await waitFor(() => {
-      expect(screen.getAllByText(/INR 5500\.00/i).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(/₹5,500/i).length).toBeGreaterThanOrEqual(1);
     });
 
     // Submit a ₹2,000 low-budget request and verify Continue Anyway warning banner

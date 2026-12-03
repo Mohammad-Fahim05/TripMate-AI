@@ -28,23 +28,35 @@ export function Footer() {
             <h3 className="text-sm font-semibold text-white">Quick Navigation</h3>
             <ul className="mt-3 space-y-2 text-xs">
               <li>
-                <a href="#planner" className="transition hover:text-[#EEC41E]">
+                <a
+                  href="#planner"
+                  className="rounded-sm transition hover:text-[#EEC41E] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
+                >
                   Trip Planner
                 </a>
               </li>
               <li>
-                <a href="#destinations" className="transition hover:text-[#EEC41E]">
+                <a
+                  href="#destinations"
+                  className="rounded-sm transition hover:text-[#EEC41E] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
+                >
                   8 Indian Destinations
                 </a>
               </li>
               <li>
-                <a href="#data-trust" className="transition hover:text-[#EEC41E]">
+                <a
+                  href="#data-trust"
+                  className="rounded-sm transition hover:text-[#EEC41E] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
+                >
                   Data Provenance &amp; Trust
                 </a>
               </li>
               <li>
-                <a href="#pipeline" className="transition hover:text-[#EEC41E]">
-                  4-Agent Pipeline
+                <a
+                  href="#pipeline"
+                  className="rounded-sm transition hover:text-[#EEC41E] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
+                >
+                  How It Works
                 </a>
               </li>
             </ul>

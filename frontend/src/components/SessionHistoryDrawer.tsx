@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import type { TripPlanSummaryItem } from "../types/trip";
+import { formatInr } from "../utils/currency";
 import { ProvenanceBadge } from "./ProvenanceBadge";
 
 interface SessionHistoryDrawerProps {
@@ -38,7 +39,7 @@ export function SessionHistoryDrawer({
             type="button"
             aria-label="Close Session History"
             onClick={onClose}
-            className="rounded-full p-1.5 text-[#747E88] hover:bg-slate-100 hover:text-[#38424D]"
+            className="rounded-full p-1.5 text-[#747E88] hover:bg-slate-100 hover:text-[#38424D] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
           >
             <X className="h-5 w-5" />
           </button>
@@ -60,7 +61,7 @@ export function SessionHistoryDrawer({
                     onSelectPlan(item.id);
                     onClose();
                   }}
-                  className={`w-full rounded-2xl border p-4 text-left transition hover:border-[#EEC41E] ${
+                  className={`w-full rounded-2xl border p-4 text-left transition hover:border-[#EEC41E] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none ${
                     isActive
                       ? "border-[#EEC41E] bg-[#EEC41E]/10"
                       : "border-slate-200 bg-white"
@@ -73,10 +74,11 @@ export function SessionHistoryDrawer({
                     <ProvenanceBadge label={item.provenance} />
                   </div>
                   <p className="mt-1 text-xs text-[#747E88]">
-                    {item.start_date} to {item.end_date} · {item.num_travelers} traveler(s)
+                    {item.start_date} to {item.end_date} · {item.num_travelers}{" "}
+                    {item.num_travelers === 1 ? "traveler" : "travelers"}
                   </p>
                   <p className="mt-2 font-mono text-xs font-semibold text-[#38424D]">
-                    Est. Total: INR {item.estimated_minimum_total_inr} ({item.feasibility_status})
+                    Est. Total: {formatInr(item.estimated_minimum_total_inr)} ({item.feasibility_status})
                   </p>
                 </button>
               );

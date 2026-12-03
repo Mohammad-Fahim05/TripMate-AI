@@ -75,7 +75,7 @@ export function AppShell() {
   }
 
   return (
-    <div className="min-h-screen bg-white text-[#747E88]">
+    <div className="min-h-screen overflow-x-hidden bg-white text-[#747E88]">
       <Navbar
         savedPlanCount={sessionPlansQuery.data?.length ?? 0}
         hasActivePlan={Boolean(planQuery.data)}
@@ -100,15 +100,15 @@ export function AppShell() {
         <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6">
           <div className="mb-8 max-w-2xl text-white">
             <span className="inline-block rounded-full bg-[#EEC41E] px-3.5 py-1 text-xs font-bold tracking-wide text-[#38424D] uppercase">
-              Offline-First · Guardrail-Verified
+              Smart India Trip Planner
             </span>
             <h1 className="mt-4 text-3xl font-bold leading-tight text-white sm:text-5xl">
-              Explore India with Deterministic{" "}
-              <span className="text-[#EEC41E]">Multi-Agent</span> Precision
+              Plan a Realistic,{" "}
+              <span className="text-[#EEC41E]">Budget-Checked</span> India Trip in Minutes
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-slate-100 sm:text-base">
-              Four LangGraph agents grounded in curated Indian catalogs, strict INR Decimal
-              budgeting, and transparent LIVE, ESTIMATE, and DEMO provenance.
+              Curated routes, transparent INR estimates, and day-by-day itineraries tailored to
+              your pace.
             </p>
           </div>
 

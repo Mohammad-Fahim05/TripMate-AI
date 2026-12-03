@@ -9,9 +9,12 @@ import {
 } from "../hooks/useTripPlanner";
 import type {
   DayActivityEditItem,
+  Provenance,
+  TransportOption,
   TripPlanDetailResponse,
   ValidatedItineraryDay,
 } from "../types/trip";
+import { formatActivityEntryFee, formatInr, formatInrRange } from "../utils/currency";
 import { BudgetBreakdownChart } from "./BudgetBreakdownChart";
 import { ProvenanceBadge } from "./ProvenanceBadge";
 import { TripMap } from "./TripMap";
@@ -23,6 +26,19 @@ function formatDurationHm(minutes: number): string {
     return `~${mins}m`;
   }
   return mins === 0 ? `~${hrs}h 0m` : `~${hrs}h ${mins}m`;
+}
+
+function resolveTransportBadge(option: TransportOption): { label: Provenance; detail: string } {
+  const label: Provenance =
+    option.schedule_provenance === "LIVE"
+      ? "LIVE"
+      : option.schedule_provenance === "DEMO" || option.fare_provenance === "DEMO"
+        ? "DEMO"
+        : "ESTIMATE";
+  return {
+    label,
+    detail: `Schedule: ${option.schedule_provenance} · Fare: ${option.fare_provenance}`,
+  };
 }
 
 export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
@@ -112,16 +128,19 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
     );
   }
 
+  const selectedTransportBadge = resolveTransportBadge(transport.option);
+
   return (
     <section aria-label="Generated Trip Plan" className="space-y-6">
-      <div className="print-break-inside-avoid rounded-2xl border border-slate-100 bg-white p-6 shadow-traveland-card">
+      <div className="print-break-inside-avoid rounded-2xl border border-slate-100 bg-white p-5 shadow-traveland-card sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-2xl font-bold text-[#38424D]">
+          <div className="min-w-0">
+            <h2 className="text-xl font-bold text-[#38424D] sm:text-2xl">
               {plan.origin_city_name} → {plan.destination_city_name}
             </h2>
             <p className="mt-0.5 text-xs text-[#747E88]">
-              {plan.start_date} to {plan.end_date} · {plan.num_travelers} traveler(s)
+              {plan.start_date} to {plan.end_date} · {plan.num_travelers}{" "}
+              {plan.num_travelers === 1 ? "traveler" : "travelers"}
             </p>
           </div>
           <ProvenanceBadge label={budget.provenance} />
@@ -148,18 +167,18 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
       </div>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <div className="print-break-inside-avoid rounded-2xl border border-slate-100 bg-white p-6 shadow-traveland-card">
+        <div className="print-break-inside-avoid min-w-0 rounded-2xl border border-slate-100 bg-white p-5 shadow-traveland-card sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-base font-bold text-[#38424D]">Transport Selection</h3>
-            <div className="flex gap-1.5">
-              <ProvenanceBadge label={transport.option.schedule_provenance} />
-              <ProvenanceBadge label={transport.option.fare_provenance} />
-            </div>
+            <ProvenanceBadge
+              label={selectedTransportBadge.label}
+              detail={selectedTransportBadge.detail}
+            />
           </div>
-          <p className="mt-2 text-sm font-semibold text-[#D9B115]">{transport.option.label}</p>
+          <p className="mt-2 text-sm font-semibold text-[#8A6D05]">{transport.option.label}</p>
           <p className="mt-1 text-xs text-[#747E88]">{transport.rationale}</p>
           <p className="mt-3 font-mono text-sm font-bold text-[#38424D]">
-            Round-trip group estimate: INR {transport.option.round_trip_group_fare_inr} (
+            Round-trip group estimate: {formatInr(transport.option.round_trip_group_fare_inr)} (
             {formatDurationHm(transport.option.duration_minutes)} one-way)
           </p>
 
@@ -170,14 +189,15 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                   <tr>
                     <th className="px-3 py-2">Mode</th>
                     <th className="px-3 py-2">Duration</th>
-                    <th className="px-3 py-2">Round-Trip INR</th>
-                    <th className="px-3 py-2">Provenance</th>
+                    <th className="px-3 py-2">Round-Trip</th>
+                    <th className="px-3 py-2">Source</th>
                     <th className="no-print px-3 py-2 text-right">Select</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {rankedOptions.map((item) => {
                     const isSelected = item.option.record_id === transport.option.record_id;
+                    const rowBadge = resolveTransportBadge(item.option);
                     return (
                       <tr
                         key={item.option.record_id}
@@ -196,13 +216,10 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                           {formatDurationHm(item.option.duration_minutes)}
                         </td>
                         <td className="px-3 py-2 align-top whitespace-nowrap font-mono font-semibold text-[#38424D]">
-                          INR {item.option.round_trip_group_fare_inr}
+                          {formatInr(item.option.round_trip_group_fare_inr)}
                         </td>
                         <td className="px-3 py-2 align-top">
-                          <div className="flex flex-wrap gap-1">
-                            <ProvenanceBadge label={item.option.schedule_provenance} />
-                            <ProvenanceBadge label={item.option.fare_provenance} />
-                          </div>
+                          <ProvenanceBadge label={rowBadge.label} detail={rowBadge.detail} />
                         </td>
                         <td className="no-print px-3 py-2 align-top text-right">
                           <button
@@ -210,7 +227,7 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                             disabled={isSelected || switchTransport.isPending}
                             onClick={() => handleSwitchTransport(item.option.record_id)}
                             aria-label={`Select transport ${item.option.mode} ${item.option.record_id}`}
-                            className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                            className={`rounded-full px-3 py-1 text-[11px] font-bold transition focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none ${
                               isSelected
                                 ? "bg-[#38424D] text-white"
                                 : "border border-[#EEC41E] bg-white text-[#38424D] hover:bg-[#EEC41E]"
@@ -228,18 +245,19 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
           ) : null}
         </div>
 
-        <div className="print-break-inside-avoid rounded-2xl border border-slate-100 bg-white p-6 shadow-traveland-card">
+        <div className="print-break-inside-avoid min-w-0 rounded-2xl border border-slate-100 bg-white p-5 shadow-traveland-card sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-base font-bold text-[#38424D]">Hotel Selection</h3>
             <ProvenanceBadge label={hotel.provenance} />
           </div>
-          <p className="mt-2 text-sm font-semibold text-[#D9B115]">
+          <p className="mt-2 text-sm font-semibold text-[#8A6D05]">
             {hotel.name} ({hotel.neighborhood})
           </p>
           <p className="mt-1 text-xs text-[#747E88]">{hotel.rationale}</p>
           <p className="mt-3 font-mono text-sm font-bold text-[#38424D]">
-            INR {hotel.nightly_rate_inr}/night × {hotel.rooms_required} room(s) × {hotel.nights}{" "}
-            night(s) = INR {hotel.total_hotel_inr}
+            {formatInr(hotel.nightly_rate_inr)}/night × {hotel.rooms_required}{" "}
+            {hotel.rooms_required === 1 ? "room" : "rooms"} × {hotel.nights}{" "}
+            {hotel.nights === 1 ? "night" : "nights"} = {formatInr(hotel.total_hotel_inr)}
           </p>
         </div>
       </div>
@@ -256,13 +274,13 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Sparkles className="h-5 w-5 text-[#D9B115]" />
+              <Sparkles className="h-5 w-5 text-[#8A6D05]" />
               <div>
                 <h3 className="text-base font-bold text-[#38424D]">
-                  Fit My Budget — Deterministic Cost Levers
+                  Fit My Budget — Cost-Saving Options
                 </h3>
                 <p className="text-xs text-[#747E88]">
-                  Exact Python Decimal alternatives to reduce costs without re-running AI agents.
+                  Smart adjustments based on curated rates to bring your trip closer to budget.
                 </p>
               </div>
             </div>
@@ -277,7 +295,7 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="rounded-full bg-[#38424D] px-2.5 py-0.5 text-[10px] font-semibold text-white uppercase">
-                      Save ₹{lever.savings_inr}
+                      Save {formatInr(lever.savings_inr)}
                     </span>
                     {lever.fits_budget ? (
                       <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
@@ -291,17 +309,17 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
 
                 <div className="mt-4 space-y-2 border-t border-slate-100 pt-3">
                   <p className="font-mono text-xs font-bold text-[#38424D]">
-                    New Total: INR {lever.new_total_inr}
+                    New Total: {formatInr(lever.new_total_inr)}
                   </p>
                   <p className="font-mono text-[11px] text-[#747E88]">
-                    Range: ₹{lever.new_min_estimate_inr} – ₹{lever.new_max_estimate_inr}
+                    Range: {formatInrRange(lever.new_min_estimate_inr, lever.new_max_estimate_inr)}
                   </p>
                   <button
                     type="button"
                     disabled={applyLever.isPending}
                     onClick={() => handleApplyBudgetLever(lever.lever_id)}
                     aria-label={`Apply lever ${lever.lever_id}`}
-                    className="w-full rounded-full bg-[#EEC41E] px-4 py-1.5 text-xs font-semibold text-[#38424D] shadow-traveland-gold transition hover:bg-[#D9B115] disabled:opacity-50"
+                    className="w-full rounded-full bg-[#EEC41E] px-4 py-1.5 text-xs font-bold text-[#38424D] shadow-traveland-gold transition hover:bg-[#D9B115] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none disabled:opacity-50"
                   >
                     {applyLever.isPending ? "Applying..." : "Apply Savings Lever"}
                   </button>
@@ -335,7 +353,7 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                       onClick={() =>
                         isEditing ? setEditingDay(null) : startEditingDay(day)
                       }
-                      className="inline-flex items-center gap-1 rounded-full border border-[#DBDBDB] bg-white px-3 py-1 text-xs font-semibold text-[#38424D] transition hover:border-[#EEC41E]"
+                      className="inline-flex items-center gap-1 rounded-full border border-[#DBDBDB] bg-white px-3 py-1 text-xs font-semibold text-[#38424D] transition hover:border-[#EEC41E] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
                     >
                       <Pencil className="h-3 w-3" />
                       {isEditing ? "Cancel" : "Edit Day"}
@@ -345,7 +363,7 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                       aria-label={`Regenerate Day ${day.day_number}`}
                       disabled={regenerateDay.isPending}
                       onClick={() => handleRegenerateDay(day.day_number)}
-                      className="inline-flex items-center gap-1 rounded-full bg-[#38424D] px-3 py-1 text-xs font-semibold text-white transition hover:bg-[#EEC41E] hover:text-[#38424D] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-full bg-[#38424D] px-3 py-1 text-xs font-semibold text-white transition hover:bg-[#EEC41E] hover:text-[#38424D] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none disabled:opacity-50"
                     >
                       <RefreshCw className="h-3 w-3" />
                       Regenerate Day
@@ -375,7 +393,11 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                         >
                           {(attractionsQuery.data ?? []).map((attr) => (
                             <option key={attr.record_id} value={attr.record_id}>
-                              {attr.name} (₹{attr.entry_fee_inr})
+                              {attr.name} (
+                              {Number(attr.entry_fee_inr) === 0
+                                ? "Free"
+                                : formatInr(attr.entry_fee_inr)}
+                              )
                             </option>
                           ))}
                         </select>
@@ -423,7 +445,7 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                         type="button"
                         disabled={updateActivities.isPending}
                         onClick={() => handleSaveDay(day.day_number)}
-                        className="rounded-full bg-[#EEC41E] px-4 py-1.5 text-xs font-semibold text-[#38424D] hover:bg-[#D9B115]"
+                        className="rounded-full bg-[#EEC41E] px-4 py-1.5 text-xs font-bold text-[#38424D] hover:bg-[#D9B115] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
                       >
                         Save Day Changes
                       </button>
@@ -435,36 +457,48 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                   </p>
                 ) : (
                   <ul className="mt-3 space-y-2">
-                    {day.slots.map((slot) => (
-                      <li
-                        key={`${day.day_number}-${slot.attraction_record_id}`}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3.5 py-2.5 text-xs shadow-xs"
-                      >
-                        <div>
-                          <span className="font-mono font-semibold text-[#38424D]">
-                            {slot.start_hour}:00–{slot.end_hour}:00
-                          </span>{" "}
-                          <span className="font-semibold text-[#38424D]">{slot.name}</span>{" "}
-                          <span className="text-[#747E88]">({slot.neighborhood})</span>
-                        </div>
+                    {day.slots.map((slot) => {
+                      const feeDisplay = formatActivityEntryFee(
+                        slot.group_entry_fee_inr,
+                        slot.entry_fee_per_person_inr,
+                        slot.foreign_fee_inr
+                      );
+                      return (
+                        <li
+                          key={`${day.day_number}-${slot.attraction_record_id}`}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3.5 py-2.5 text-xs shadow-xs"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-mono font-semibold text-[#38424D]">
+                              {slot.start_hour}:00–{slot.end_hour}:00
+                            </span>{" "}
+                            <span className="font-semibold text-[#38424D]">{slot.name}</span>{" "}
+                            <span className="text-[#747E88]">({slot.neighborhood})</span>
+                            {feeDisplay.foreignNote ? (
+                              <p className="mt-0.5 text-[11px] text-[#747E88]">
+                                {feeDisplay.foreignNote}
+                              </p>
+                            ) : null}
+                          </div>
 
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-semibold text-[#38424D]">
-                            INR {slot.group_entry_fee_inr}
-                          </span>
-                          <ProvenanceBadge label={slot.provenance} />
-                          <button
-                            type="button"
-                            aria-label={`Remove ${slot.name}`}
-                            disabled={updateActivities.isPending}
-                            onClick={() => handleRemoveSlot(day, slot.attraction_record_id)}
-                            className="no-print inline-flex items-center rounded-full p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </li>
-                    ))}
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-semibold text-[#38424D]">
+                              {feeDisplay.primaryLabel}
+                            </span>
+                            <ProvenanceBadge label={slot.provenance} />
+                            <button
+                              type="button"
+                              aria-label={`Remove ${slot.name}`}
+                              disabled={updateActivities.isPending}
+                              onClick={() => handleRemoveSlot(day, slot.attraction_record_id)}
+                              className="no-print inline-flex items-center rounded-full p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </div>
