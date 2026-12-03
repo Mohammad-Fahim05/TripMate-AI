@@ -5,6 +5,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.plans import AgentEventItem
+
 
 class CsrfTokenResponse(BaseModel):
     """CSRF token returned by GET /api/v1/csrf."""
@@ -42,14 +44,16 @@ class PlanningJobUpdateRequest(BaseModel):
 
 
 class PlanningJobResponse(BaseModel):
-    """Serialized planning job record."""
+    """Serialized planning job record including agent_events telemetry."""
 
     id: str
     session_id: str
     status: str
     progress_percent: int
     current_step: str | None
+    plan_id: str | None = None
     error_message: str | None
+    events: list[AgentEventItem] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
     started_at: datetime | None

@@ -49,21 +49,31 @@ async def http_exception_handler(request: Request, exc: Exception) -> JSONRespon
     """Handle FastAPI and Starlette HTTP exceptions with structured JSON."""
     request_id = _resolve_request_id(request)
     if isinstance(exc, StarletteHTTPException):
+        code = f"http_{exc.status_code}"
+        message = str(exc.detail)
+        details: Any = None
+        if isinstance(exc.detail, dict):
+            code = str(exc.detail.get("code") or code)
+            message = str(exc.detail.get("message") or message)
+            extra_details = {k: v for k, v in exc.detail.items() if k not in {"code", "message"}}
+            details = extra_details if extra_details else None
+
         logger.warning(
             "http_exception",
             extra={
                 "extra_fields": {
                     "status_code": exc.status_code,
                     "path": request.url.path,
-                    "detail": str(exc.detail),
+                    "detail": message,
                 }
             },
         )
         return _error_response(
             status_code=exc.status_code,
-            code=f"http_{exc.status_code}",
-            message=str(exc.detail),
+            code=code,
+            message=message,
             request_id=request_id,
+            details=details,
         )
     return await unhandled_exception_handler(request, exc)
 

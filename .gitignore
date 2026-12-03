@@ -38,3 +38,8 @@ Thumbs.db
 
 # Builder caches
 scripts/.cache/
+
+# Playwright artifacts
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/

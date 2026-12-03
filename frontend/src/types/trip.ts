@@ -1,0 +1,195 @@
+export type Provenance = "LIVE" | "ESTIMATE" | "DEMO";
+
+export interface DestinationSummary {
+  city_id: string;
+  name: string;
+  state: string;
+  currency: "INR";
+  airport_iata: string;
+  best_seasons: string[];
+  provenance: Provenance;
+}
+
+export interface SessionInfoResponse {
+  session_id: string;
+  thread_id: string;
+  csrf_token: string;
+  expires_at: string;
+  created_at: string;
+}
+
+export interface TripPlanCreateRequest {
+  origin_city: string;
+  destination_city: string;
+  start_date: string;
+  end_date: string;
+  num_travelers: number;
+  total_budget_inr: string;
+  stay_tier: "budget" | "midrange" | "comfort";
+  transport_preference: "any" | "train" | "bus" | "cab" | "flight";
+  pace: "relaxed" | "balanced" | "packed";
+  continue_anyway: boolean;
+  notes: string;
+}
+
+export interface BudgetBreakdown {
+  transport_inr: string;
+  hotel_inr: string;
+  food_inr: string;
+  local_transit_inr: string;
+  contingency_inr: string;
+  subtotal_inr: string;
+  estimated_minimum_total_inr: string;
+}
+
+export interface BudgetSummary {
+  currency: "INR";
+  breakdown: BudgetBreakdown;
+  requested_budget_inr: string;
+  estimated_minimum_total_inr: string;
+  difference_inr: string;
+  per_person_estimated_inr: string;
+  rooms_required: number;
+  nights: number;
+  days: number;
+  num_travelers: number;
+  feasibility_status: "feasible" | "tight" | "insufficient";
+  is_feasible: boolean;
+  requires_continue_anyway: boolean;
+  continue_anyway_acknowledged: boolean;
+  can_proceed: boolean;
+  warning_message: string | null;
+  transport_mode_assumed: string;
+  assumptions_version: string;
+  provenance: Provenance;
+}
+
+export interface TripPlanCreateResponse {
+  job_id: string;
+  session_id: string;
+  status: string;
+  preliminary_budget: BudgetSummary;
+}
+
+export interface AgentEventItem {
+  id: string;
+  agent_name: string;
+  step_status: string;
+  attempt: number;
+  duration_ms: number;
+  guardrail_violations: string[];
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface PlanningJobResponse {
+  id: string;
+  session_id: string;
+  status: string;
+  progress_percent: number;
+  current_step: string | null;
+  plan_id: string | null;
+  error_message: string | null;
+  events: AgentEventItem[];
+  created_at: string;
+  updated_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface TransportOption {
+  record_id: string;
+  mode: "train" | "bus" | "cab" | "flight";
+  label: string;
+  origin_city_id: string;
+  destination_city_id: string;
+  duration_minutes: number;
+  one_way_group_fare_inr: string;
+  round_trip_group_fare_inr: string;
+  currency: "INR";
+  schedule_provenance: Provenance;
+  fare_provenance: Provenance;
+  source_note: string;
+}
+
+export interface ValidatedTransportPlan {
+  option: TransportOption;
+  rationale: string;
+}
+
+export interface ValidatedHotelPlan {
+  record_id: string;
+  city_id: string;
+  name: string;
+  category: "hotel" | "guest_house" | "hostel";
+  tier: "budget" | "midrange" | "comfort";
+  neighborhood: string;
+  nightly_rate_inr: string;
+  rooms_required: number;
+  nights: number;
+  total_hotel_inr: string;
+  currency: "INR";
+  latitude: number;
+  longitude: number;
+  provenance: Provenance;
+  source_note: string;
+  rationale: string;
+}
+
+export interface ValidatedActivitySlot {
+  attraction_record_id: string;
+  name: string;
+  category: string;
+  neighborhood: string;
+  day_number: number;
+  trip_date: string;
+  start_hour: number;
+  end_hour: number;
+  entry_fee_per_person_inr: string;
+  group_entry_fee_inr: string;
+  latitude: number;
+  longitude: number;
+  provenance: Provenance;
+  activity_note: string;
+}
+
+export interface ValidatedItineraryDay {
+  day_number: number;
+  trip_date: string;
+  weekday: string;
+  slots: ValidatedActivitySlot[];
+}
+
+export interface ValidatedItineraryPlan {
+  days: ValidatedItineraryDay[];
+  total_entry_fees_inr: string;
+  warnings: string[];
+}
+
+export interface FinalTripPlanPayload {
+  origin_city_id: string;
+  origin_city_name: string;
+  destination_city_id: string;
+  destination_city_name: string;
+  start_date: string;
+  end_date: string;
+  num_travelers: number;
+  transport: ValidatedTransportPlan;
+  hotel: ValidatedHotelPlan;
+  itinerary: ValidatedItineraryPlan;
+  budget_summary: BudgetSummary;
+  narrative: string;
+  highlights: string[];
+  travel_tips: string[];
+  warnings: string[];
+  provenance_summary: Record<string, Provenance>;
+}
+
+export interface TripPlanDetailResponse {
+  id: string;
+  session_id: string;
+  job_id: string | null;
+  created_at: string;
+  plan: FinalTripPlanPayload;
+  events: AgentEventItem[];
+}

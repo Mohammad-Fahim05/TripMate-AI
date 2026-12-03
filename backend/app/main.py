@@ -2,13 +2,16 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import inspect
 
+from app.api.destinations import router as destinations_router
 from app.api.health import router as health_router
 from app.api.jobs import router as jobs_router
+from app.api.plans import router as plans_router
 from app.api.sessions import router as sessions_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
@@ -23,7 +26,9 @@ from app.core.middleware import (
 from app.core.security import SlidingWindowRateLimiter
 from app.db.checkpointer import CheckpointerManager
 from app.db.session import create_session_factory, create_sqlite_engine
+from app.services.catalog_service import load_and_validate_catalog
 from app.services.session_service import recover_stale_jobs
+from app.services.transport_provider import build_transport_provider
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -36,11 +41,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine = create_sqlite_engine(resolved_settings.db_path)
         session_factory = create_session_factory(engine)
         checkpointer_manager = CheckpointerManager(resolved_settings.db_path)
+        data_path = Path(resolved_settings.data_dir) if resolved_settings.data_dir else None
+        catalog = load_and_validate_catalog(data_path)
+        transport_provider = build_transport_provider(resolved_settings)
 
         app.state.db_engine = engine
         app.state.session_factory = session_factory
         app.state.checkpointer_manager = checkpointer_manager
         app.state.checkpointer = checkpointer_manager.saver
+        app.state.catalog = catalog
+        app.state.transport_provider = transport_provider
 
         if inspect(engine).has_table("planning_jobs"):
             recover_stale_jobs(session_factory)
@@ -86,6 +96,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(health_router)
     application.include_router(sessions_router)
     application.include_router(jobs_router)
+    application.include_router(destinations_router)
+    application.include_router(plans_router)
     return application
 
 

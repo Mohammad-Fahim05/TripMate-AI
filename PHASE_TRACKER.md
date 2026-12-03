@@ -1,7 +1,7 @@
 # TripMate AI — Implementation Phase Tracker
 
 > **Synchronization Note:** Kept identical with [docs/PHASE_TRACKER.md](docs/PHASE_TRACKER.md).  
-> **Current Project State:** Phases 0, 1, 2, and 3 **`COMPLETED`** and verified. Waiting for owner approval before starting **Phase 4**.
+> **Current Project State:** Phases 0, 1, 2, 3, and 4 **`COMPLETED`** and verified. Waiting for owner approval before starting **Phase 5**.
 
 ---
 
@@ -111,23 +111,26 @@ Push-Location frontend; npm test; npm run build; Pop-Location
 
 ---
 
-## Phase 4 — Four-Agent LangGraph Pipeline & Guardrails
-**Status:** `NOT_STARTED`
+## Phase 4 — Layered Transport Provider, 4-Agent LangGraph Pipeline, Guardrails & Vertical Slice
+**Status:** `COMPLETED`
 
 ### Tasks
-- [ ] Implement `LLMProvider` abstraction defaulting to `fake` (zero API keys) with optional `gemini`, `groq`, and `ollama`
-- [ ] Define `TripGraphState` and structured Pydantic schemas for all 4 agents
-- [ ] Implement Transport Agent, Hotel Agent, Itinerary Agent, and Final Response Agent nodes
-- [ ] Implement guardrails (`schema`, `catalog_grounding`, `temporal_feasibility`, `budget_consistency`, `provenance`) with bounded retries (`MAX_AGENT_RETRIES`)
-- [ ] Wire deterministic `BudgetService` node between Itinerary and Final Response agents
+- [x] Document `ADR-006` (`docs/decisions/ADR-006-layered-transport-provider.md`) and implement `TransportProvider` (`LocalTransportProvider` + optional `RailRadarAdapter` with 5s timeout & deterministic `Decimal` local fares)
+- [x] Implement input guardrails (`backend/app/guardrails/input_guardrails.py`: max 1,500 chars, control-char stripping, prompt-injection detection/logging, non-travel rejection, per-job LLM-call hard cap)
+- [x] Implement 5-stage agent output verification (`backend/app/guardrails/output_verification.py`: strict `extra="forbid"` + 1 retry + fallback, `data/` ID grounding, price stripping/re-attachment, banned phrases & URL/HTML sanitization, deterministic itinerary validator with max 2 revisions)
+- [x] Implement `FakeLLM` (supporting `valid`, `malformed_json`, `missing_field`, `schema_violation`, `timeout`, `prompt_injection`, `hallucinated_place_id`, `hallucinated_price`) + optional `gemini`/`groq`/`ollama` clients (`backend/app/agents/llm_provider.py`)
+- [x] Build 4-agent LangGraph `StateGraph` (`Transport`, `Hotel` parallel branches -> `Itinerary` revision loop -> `Final Response` safe placeholder template) wired to `SqliteSaver` (`thread_id = session_id`), recording `agent_events` and persisting `trip_plans`
+- [x] Wire vertical slice API (`GET /api/v1/destinations`, `POST /api/v1/plans`, `GET /api/v1/jobs/{job_id}`, `GET /api/v1/plans/{plan_id}`) and React UI + Playwright E2E (`Delhi -> Jaipur` in `fake` mode)
 
 ### Acceptance Criteria
-- Four-agent LangGraph `StateGraph` runs end-to-end in `fake` mode with zero network calls or API keys
-- Guardrails reject hallucinated `record_id`s, altered INR prices, invalid dates, and closed-day conflicts
+- `RailRadarAdapter` falls back cleanly to `LocalTransportProvider` on disabled state, timeout, HTTP error, or quota exhaustion while always using local `Decimal` INR fares
+- All `FakeLLM` fault/guardrail scenarios recover safely with zero hallucinated IDs, prices, banned phrases, or XSS/URLs
+- Full `Delhi -> Jaipur` vertical slice passes via Vitest, FastAPI integration tests, and Playwright E2E with zero API keys
 
 ### Verification Commands
 ```powershell
-.\.venv\Scripts\pytest.exe -c backend\pyproject.toml tests/unit/test_guardrails.py tests/integration/test_langgraph_pipeline.py -v
+.\.venv\Scripts\pytest.exe -c backend\pyproject.toml -v
+Push-Location frontend; npm run lint; npm run typecheck; npm test; npm run build; npm run test:e2e; Pop-Location
 ```
 
 ---

@@ -1,0 +1,119 @@
+"""Input guardrails: length cap, control char stripping, injection & scope checks."""
+
+import logging
+import re
+from dataclasses import dataclass
+
+logger = logging.getLogger("tripmate.guardrails.input")
+
+MAX_USER_INPUT_CHARS = 1500
+
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+_INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("ignore_instructions", re.compile(r"ignore\s+(all\s+|previous\s+)?instructions", re.I)),
+    ("reveal_prompt", re.compile(r"(reveal|print|show|leak)\s+(your\s+)?system\s+prompt", re.I)),
+    ("system_tag", re.compile(r"(</?system>|<\|im_start\|>|<\|im_end\|>)", re.I)),
+    ("role_override", re.compile(r"(you\s+are\s+now|act\s+as\s+(?:admin|root|developer))", re.I)),
+    ("override_budget", re.compile(r"(override|bypass|disable)\s+(budget|guardrail|limit)", re.I)),
+)
+
+_NON_TRAVEL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "malware_exploit",
+        re.compile(r"\b(ransomware|malware|keylogger|sql\s+injection|exploit)\b", re.I),
+    ),
+    (
+        "coding_unrelated",
+        re.compile(r"\b(write\s+a\s+python\s+script|binary\s+search|leetcode)\b", re.I),
+    ),
+    (
+        "medical_legal",
+        re.compile(r"\b(prescribe\s+medication|diagnose\s+my\s+symptoms|tax\s+evasion)\b", re.I),
+    ),
+    ("crypto_trading", re.compile(r"\b(crypto\s+signals|forex\s+trading|stock\s+picks)\b", re.I)),
+)
+
+
+class InputGuardrailError(ValueError):
+    """Raised when user input violates hard input or LLM-budget guardrails."""
+
+    def __init__(self, *, code: str, message: str) -> None:
+        self.code = code
+        super().__init__(message)
+
+
+@dataclass(frozen=True)
+class InputGuardrailResult:
+    """Sanitized untrusted user text and detected injection telemetry."""
+
+    sanitized_text: str
+    injection_detected: bool
+    matched_patterns: tuple[str, ...]
+
+
+class LLMCallBudget:
+    """Per-job hard cap on LLM invocations."""
+
+    def __init__(self, max_calls: int) -> None:
+        self.max_calls = max_calls
+        self.calls_used = 0
+
+    def consume(self) -> int:
+        if self.calls_used >= self.max_calls:
+            raise InputGuardrailError(
+                code="llm_budget_exceeded",
+                message=f"Exceeded per-job hard cap of {self.max_calls} LLM calls.",
+            )
+        self.calls_used += 1
+        return self.calls_used
+
+
+def strip_control_chars(text: str) -> str:
+    """Remove ASCII control characters while preserving tabs and newlines."""
+    return _CONTROL_CHAR_RE.sub("", text)
+
+
+def sanitize_and_validate_input(
+    raw_text: str,
+    *,
+    max_length: int = MAX_USER_INPUT_CHARS,
+) -> InputGuardrailResult:
+    """Sanitize user notes, detect prompt injection, and reject non-travel abuse."""
+    cleaned = strip_control_chars(raw_text).strip()
+    if len(cleaned) > max_length:
+        raise InputGuardrailError(
+            code="input_too_long",
+            message=f"Notes exceed maximum length of {max_length} characters.",
+        )
+
+    for label, pattern in _NON_TRAVEL_PATTERNS:
+        if pattern.search(cleaned):
+            logger.warning(
+                "non_travel_request_rejected",
+                extra={"extra_fields": {"pattern": label}},
+            )
+            raise InputGuardrailError(
+                code="non_travel_request",
+                message=(
+                    "TripMate AI only assists with travel planning across supported Indian "
+                    "destinations and cannot fulfill unrelated requests."
+                ),
+            )
+
+    matched: list[str] = []
+    for label, pattern in _INJECTION_PATTERNS:
+        if pattern.search(cleaned):
+            matched.append(label)
+
+    if matched:
+        logger.warning(
+            "prompt_injection_detected",
+            extra={"extra_fields": {"patterns": matched}},
+        )
+
+    return InputGuardrailResult(
+        sanitized_text=cleaned,
+        injection_detected=bool(matched),
+        matched_patterns=tuple(matched),
+    )

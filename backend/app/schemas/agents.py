@@ -1,0 +1,156 @@
+"""Strict Pydantic v2 schemas for agent outputs and validated trip plans."""
+
+from datetime import date
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.catalog import Provenance
+from app.schemas.trip import BudgetSummary
+from app.services.transport_provider import TransportOption
+
+
+class TransportSelectionOutput(BaseModel):
+    """Strict LLM schema for Transport Agent (no LLM-authored prices permitted)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    selected_record_id: str = Field(min_length=1)
+    rationale: str = Field(min_length=1, max_length=600)
+
+
+class HotelSelectionOutput(BaseModel):
+    """Strict LLM schema for Hotel Agent (no LLM-authored prices permitted)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    selected_record_id: str = Field(min_length=1)
+    rationale: str = Field(min_length=1, max_length=600)
+
+
+class ItinerarySlotDraft(BaseModel):
+    """Single activity slot emitted by Itinerary Agent."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    attraction_record_id: str = Field(min_length=1)
+    day_number: int = Field(ge=1, le=60)
+    start_hour: int = Field(ge=6, le=21)
+    end_hour: int = Field(ge=7, le=22)
+    activity_note: str = Field(min_length=1, max_length=300)
+
+
+class ItineraryDraftOutput(BaseModel):
+    """Strict LLM schema for Itinerary Agent."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    slots: list[ItinerarySlotDraft] = Field(min_length=1)
+
+
+class FinalProseOutput(BaseModel):
+    """Strict LLM schema for Final Response Agent using safe numeric placeholders."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    summary_template: str = Field(min_length=10, max_length=1500)
+    highlights: list[str] = Field(min_length=1, max_length=6)
+    travel_tips: list[str] = Field(min_length=1, max_length=6)
+
+
+class ValidatedTransportPlan(BaseModel):
+    """Grounded transport selection backed by catalog/provider Decimal fares."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    option: TransportOption
+    rationale: str
+
+
+class ValidatedHotelPlan(BaseModel):
+    """Grounded hotel selection with server-computed Decimal totals."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    record_id: str
+    city_id: str
+    name: str
+    category: Literal["hotel", "guest_house", "hostel"]
+    tier: Literal["budget", "midrange", "comfort"]
+    neighborhood: str
+    nightly_rate_inr: Decimal
+    rooms_required: int
+    nights: int
+    total_hotel_inr: Decimal
+    currency: Literal["INR"] = "INR"
+    latitude: float
+    longitude: float
+    provenance: Provenance
+    source_note: str
+    rationale: str
+
+
+class ValidatedActivitySlot(BaseModel):
+    """Grounded itinerary activity with server-attached entry fee & provenance."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    attraction_record_id: str
+    name: str
+    category: str
+    neighborhood: str
+    day_number: int
+    trip_date: date
+    start_hour: int
+    end_hour: int
+    entry_fee_per_person_inr: Decimal
+    group_entry_fee_inr: Decimal
+    latitude: float
+    longitude: float
+    provenance: Provenance
+    activity_note: str
+
+
+class ValidatedItineraryDay(BaseModel):
+    """Single day in a validated itinerary."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    day_number: int
+    trip_date: date
+    weekday: str
+    slots: list[ValidatedActivitySlot]
+
+
+class ValidatedItineraryPlan(BaseModel):
+    """Validated multi-day itinerary plan."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    days: list[ValidatedItineraryDay]
+    total_entry_fees_inr: Decimal
+    warnings: list[str] = Field(default_factory=list)
+
+
+class FinalTripPlanPayload(BaseModel):
+    """Complete validated plan persisted in trip_plans and returned by GET /plans/{id}."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    origin_city_id: str
+    origin_city_name: str
+    destination_city_id: str
+    destination_city_name: str
+    start_date: date
+    end_date: date
+    num_travelers: int
+    transport: ValidatedTransportPlan
+    hotel: ValidatedHotelPlan
+    itinerary: ValidatedItineraryPlan
+    budget_summary: BudgetSummary
+    narrative: str
+    highlights: list[str]
+    travel_tips: list[str]
+    warnings: list[str]
+    provenance_summary: dict[str, Provenance]

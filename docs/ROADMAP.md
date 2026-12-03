@@ -31,7 +31,7 @@
 | **Phase 1** | FastAPI Health & React Skeleton + Observability | FastAPI `/api/v1/health`, structured logs, request IDs, global error handler, CORS + React skeleton calling health endpoint | `COMPLETED` |
 | **Phase 2** | Offline Data Layer & Decimal Budget Engine | Seed 8 Indian cities in INR (`LIVE \| ESTIMATE \| DEMO`), catalog validation, `Decimal` budget engine | `COMPLETED` |
 | **Phase 3** | SQLite Persistence, Sessions, Security & Checkpointer | SQLAlchemy 2.x + Alembic, cookie sessions, CSRF, rate limits, startup recovery, LangGraph SQLite checkpointer | `COMPLETED` |
-| **Phase 4** | Four-Agent LangGraph Pipeline & Guardrails | Transport, Hotel, Itinerary, and Final Response agents (`fake` + optional providers) & guardrails | `NOT_STARTED` |
+| **Phase 4** | Layered Transport, 4-Agent LangGraph, Guardrails & Vertical Slice | `LocalTransportProvider` + `RailRadarAdapter`, 4-agent LangGraph + `FakeLLM`, guardrails, vertical slice UI + E2E | `COMPLETED` |
 | **Phase 5** | Trip Planning & Session API Endpoints | Expose `POST /api/v1/trips/plan`, `/sessions`, and `/destinations` endpoints | `NOT_STARTED` |
 | **Phase 6** | Full React + TypeScript Frontend | Planner form, Leaflet map, Recharts INR budget charts, `LIVE \| ESTIMATE \| DEMO` badges, session history | `NOT_STARTED` |
 | **Phase 7** | Automated Testing & Agent Evaluations | Full unit, integration, Playwright E2E tests, and `evals/` golden scenarios | `NOT_STARTED` |

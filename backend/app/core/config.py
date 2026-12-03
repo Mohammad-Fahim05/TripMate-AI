@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
     db_path: str = "./storage/tripmate.db"
+    data_dir: str | None = None
 
     session_cookie_name: str = "tripmate_session"
     csrf_cookie_name: str = "tripmate_csrf"
@@ -35,7 +36,19 @@ class Settings(BaseSettings):
 
     data_mode: Literal["offline_json"] = "offline_json"
     default_currency: Literal["INR"] = "INR"
+
     llm_provider: Literal["fake", "gemini", "groq", "ollama"] = "fake"
+    llm_model: str = ""
+    llm_api_key: str = ""
+    ollama_base_url: str = "http://localhost:11434"
+    max_llm_calls_per_job: int = 8
+    max_agent_retries: int = 1
+    max_itinerary_revisions: int = 2
+
+    railradar_enabled: bool = False
+    railradar_api_key: str = ""
+    railradar_base_url: str = "https://api.railradar.example"
+    railradar_timeout_seconds: float = 5.0
 
     @property
     def cors_origin_list(self) -> list[str]:
