@@ -157,6 +157,35 @@ def test_real_llm_client_timeout_and_usage_tracking() -> None:
     assert usage["completion_tokens"] == 30
     assert usage["total_tokens"] == 150
 
+    seen_urls: list[str] = []
+
+    def gemini_ok_handler(request: httpx.Request) -> httpx.Response:
+        seen_urls.append(str(request.url))
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {"content": {"parts": [{"text": '{"selected_record_id":"trn_del_jai"}'}]}}
+                ],
+                "usageMetadata": {"promptTokenCount": 50, "candidatesTokenCount": 15},
+            },
+        )
+
+    gemini_client = OpenAICompatibleJSONClient(
+        provider="gemini",
+        model="",
+        api_key="test-key",
+        ollama_base_url="http://localhost:11434",
+        timeout_seconds=5.0,
+        max_tokens_per_job=500,
+        http_client=httpx.Client(transport=httpx.MockTransport(gemini_ok_handler)),
+    )
+    gemini_raw = gemini_client.generate_json(
+        agent_name="transport", system_prompt="sys", user_data={"x": 1}
+    )
+    assert json.loads(gemini_raw)["selected_record_id"] == "trn_del_jai"
+    assert seen_urls and "/v1beta/models/gemini-2.5-flash:generateContent" in seen_urls[0]
+
     settings = Settings(
         llm_provider="fake",
         max_tokens_per_job=2500,

@@ -10,7 +10,7 @@ from app.main import create_app
 
 
 def test_health_endpoint_generates_request_id_and_returns_metadata() -> None:
-    app = create_app(Settings())
+    app = create_app(Settings(_env_file=None))  # type: ignore[call-arg]
     client = TestClient(app)
 
     response = client.get("/api/v1/health")
@@ -29,7 +29,7 @@ def test_health_endpoint_generates_request_id_and_returns_metadata() -> None:
 
 
 def test_health_endpoint_echoes_incoming_request_id() -> None:
-    app = create_app(Settings())
+    app = create_app(Settings(_env_file=None))  # type: ignore[call-arg]
     client = TestClient(app)
 
     response = client.get("/api/v1/health", headers={"X-Request-ID": "req-test-123"})
