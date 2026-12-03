@@ -29,17 +29,20 @@ from app.schemas.agents import (
     FinalTripPlanPayload,
     ItineraryDraftOutput,
     ValidatedActivitySlot,
+    ValidatedHotelPlan,
     ValidatedItineraryDay,
     ValidatedTransportPlan,
 )
 from app.schemas.catalog import AttractionRecord
 from app.schemas.plans import (
     AgentEventItem,
+    BudgetOptionsResponse,
     DayActivityEditItem,
     TripPlanDetailResponse,
     TripPlanSummaryItem,
 )
 from app.schemas.trip import BudgetSummary, TripProfile
+from app.services.budget_service import build_budget_options_response, compute_budget_levers
 from app.services.catalog_service import TripCatalog
 from app.services.transport_provider import TransportProvider
 
@@ -224,8 +227,13 @@ def _recompute_plan_financials(
     return plan
 
 
-def build_plan_detail_response(db: Session, plan_row: TripPlanModel) -> TripPlanDetailResponse:
-    """Serialize TripPlanModel + associated AgentEventModel rows."""
+def build_plan_detail_response(
+    db: Session,
+    plan_row: TripPlanModel,
+    *,
+    catalog: TripCatalog | None = None,
+) -> TripPlanDetailResponse:
+    """Serialize TripPlanModel + associated AgentEventModel rows + budget levers."""
     event_rows = (
         db.query(AgentEventModel)
         .filter(AgentEventModel.job_id == plan_row.job_id)
@@ -247,13 +255,18 @@ def build_plan_detail_response(db: Session, plan_row: TripPlanModel) -> TripPlan
         )
         for e in event_rows
     ]
+    parsed_plan = FinalTripPlanPayload.model_validate_json(plan_row.itinerary_json)
+    levers = (
+        compute_budget_levers(plan=parsed_plan, catalog=catalog) if catalog is not None else []
+    )
     return TripPlanDetailResponse(
         id=plan_row.id,
         session_id=plan_row.session_id,
         job_id=plan_row.job_id,
         created_at=plan_row.created_at,
-        plan=FinalTripPlanPayload.model_validate_json(plan_row.itinerary_json),
+        plan=parsed_plan,
         events=events,
+        budget_levers=levers,
     )
 
 
@@ -410,7 +423,7 @@ def update_day_activities(
     plan_row.provenance = plan.budget_summary.provenance
     db.commit()
     db.refresh(plan_row)
-    return build_plan_detail_response(db, plan_row)
+    return build_plan_detail_response(db, plan_row, catalog=catalog)
 
 
 def switch_plan_transport(
@@ -449,7 +462,120 @@ def switch_plan_transport(
     plan_row.provenance = plan.budget_summary.provenance
     db.commit()
     db.refresh(plan_row)
-    return build_plan_detail_response(db, plan_row)
+    return build_plan_detail_response(db, plan_row, catalog=catalog)
+
+
+def get_plan_budget_options(
+    *,
+    plan_row: TripPlanModel,
+    catalog: TripCatalog,
+) -> BudgetOptionsResponse:
+    """Return over/under budget summary and deterministic savings levers for a saved plan."""
+    plan = FinalTripPlanPayload.model_validate_json(plan_row.itinerary_json)
+    return build_budget_options_response(plan_id=plan_row.id, plan=plan, catalog=catalog)
+
+
+def apply_plan_budget_lever(
+    *,
+    db: Session,
+    plan_row: TripPlanModel,
+    lever_id: str,
+    catalog: TripCatalog,
+) -> TripPlanDetailResponse:
+    """Apply a deterministic budget-fit lever and recalculate Decimal budget without LLM."""
+    plan = FinalTripPlanPayload.model_validate_json(plan_row.itinerary_json)
+    levers = compute_budget_levers(plan=plan, catalog=catalog)
+    matched = next((item for item in levers if item.lever_id == lever_id), None)
+    if matched is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "invalid_budget_lever",
+                "message": f"Budget lever '{lever_id}' is not applicable to this trip plan.",
+            },
+        )
+
+    if matched.kind == "switch_transport":
+        ranked_match = next(
+            (
+                item
+                for item in plan.ranked_transport_options
+                if item.option.record_id == matched.target_record_id
+            ),
+            None,
+        )
+        if ranked_match is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": "transport_option_not_available",
+                    "message": "Target transport option is no longer available.",
+                },
+            )
+        plan.transport = ValidatedTransportPlan(
+            option=ranked_match.option,
+            rationale=ranked_match.comparison_reason,
+        )
+    elif matched.kind == "downgrade_hotel_tier":
+        hotel_rec = next(
+            (h for h in catalog.hotels if h.record_id == matched.target_record_id),
+            None,
+        )
+        if hotel_rec is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"code": "hotel_not_found", "message": "Target grounded hotel not found."},
+            )
+        nights = plan.hotel.nights
+        rooms = plan.hotel.rooms_required
+        total_hotel = quantize_inr(Decimal(rooms) * hotel_rec.nightly_rate_inr * Decimal(nights))
+        plan.hotel = ValidatedHotelPlan(
+            record_id=hotel_rec.record_id,
+            city_id=hotel_rec.city_id,
+            name=hotel_rec.name,
+            category=hotel_rec.category,
+            tier=hotel_rec.tier,
+            neighborhood=hotel_rec.neighborhood,
+            nightly_rate_inr=hotel_rec.nightly_rate_inr,
+            rooms_required=rooms,
+            nights=nights,
+            total_hotel_inr=total_hotel,
+            latitude=hotel_rec.latitude,
+            longitude=hotel_rec.longitude,
+            provenance=hotel_rec.provenance,
+            source_note=hotel_rec.source_note,
+            rationale=(
+                f"Budget-fit adjustment: stepped down to {hotel_rec.tier}-tier "
+                f"{hotel_rec.name} (₹{hotel_rec.nightly_rate_inr}/night)."
+            ),
+        )
+    elif matched.kind == "shorten_trip":
+        target_nights = matched.target_nights or (len(plan.itinerary.days) - 1)
+        if target_nights < 2 or target_nights >= len(plan.itinerary.days):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": "cannot_shorten_trip",
+                    "message": "Trip cannot be shortened further cleanly.",
+                },
+            )
+        plan.itinerary.days = plan.itinerary.days[:target_nights]
+        plan.end_date = plan.start_date + timedelta(days=target_nights)
+        plan.hotel.nights = target_nights
+        plan.hotel.total_hotel_inr = quantize_inr(
+            Decimal(plan.hotel.rooms_required)
+            * plan.hotel.nightly_rate_inr
+            * Decimal(target_nights)
+        )
+        plan_row.end_date = plan.end_date.isoformat()
+
+    plan = _recompute_plan_financials(plan=plan, catalog=catalog)
+    plan_row.itinerary_json = plan.model_dump_json()
+    plan_row.budget_summary_json = plan.budget_summary.model_dump_json()
+    plan_row.provenance = plan.budget_summary.provenance
+    db.commit()
+    db.refresh(plan_row)
+    return build_plan_detail_response(db, plan_row, catalog=catalog)
 
 
 def regenerate_day_itinerary(
@@ -628,4 +754,4 @@ def regenerate_day_itinerary(
     plan_row.provenance = plan.budget_summary.provenance
     db.commit()
     db.refresh(plan_row)
-    return build_plan_detail_response(db, plan_row)
+    return build_plan_detail_response(db, plan_row, catalog=catalog)

@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.agents import FinalTripPlanPayload
 from app.schemas.catalog import Provenance
-from app.schemas.trip import BudgetSummary, FeasibilityStatus, TransportMode
+from app.schemas.trip import BudgetSummary, FeasibilityStatus, StayTier, TransportMode
 
 
 class DestinationSummary(BaseModel):
@@ -125,8 +125,51 @@ class DayRegenerateRequest(BaseModel):
     notes: str = ""
 
 
+LeverKind = Literal["switch_transport", "downgrade_hotel_tier", "shorten_trip"]
+
+
+class BudgetLever(BaseModel):
+    """Single deterministic cost-saving lever when a trip exceeds target budget."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    lever_id: str
+    kind: LeverKind
+    title: str
+    description: str
+    target_record_id: str | None = None
+    target_tier: StayTier | None = None
+    target_nights: int | None = None
+    new_total_inr: Decimal
+    new_min_estimate_inr: Decimal
+    new_max_estimate_inr: Decimal
+    savings_inr: Decimal
+    fits_budget: bool
+
+
+class BudgetOptionsResponse(BaseModel):
+    """Response for GET /api/v1/plans/{plan_id}/budget-options."""
+
+    plan_id: str
+    requested_budget_inr: Decimal
+    estimated_total_inr: Decimal
+    min_estimate_inr: Decimal
+    max_estimate_inr: Decimal
+    over_budget: bool
+    budget_status_label: str
+    levers: list[BudgetLever] = Field(default_factory=list)
+
+
+class ApplyBudgetLeverRequest(BaseModel):
+    """Payload for POST /api/v1/plans/{plan_id}/apply-lever."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    lever_id: str = Field(min_length=1)
+
+
 class TripPlanDetailResponse(BaseModel):
-    """Complete persisted trip plan with audit events."""
+    """Complete persisted trip plan with audit events and optional budget levers."""
 
     id: str
     session_id: str
@@ -134,3 +177,4 @@ class TripPlanDetailResponse(BaseModel):
     created_at: datetime
     plan: FinalTripPlanPayload
     events: list[AgentEventItem]
+    budget_levers: list[BudgetLever] = Field(default_factory=list)

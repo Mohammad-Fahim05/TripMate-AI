@@ -313,6 +313,50 @@ class DailyCostAssumption(BaseModel):
         return _parse_non_negative_decimal(v)
 
 
+class CityTierCostAssumption(BaseModel):
+    """Per-city and per-tier INR room-night and daily expense assumption."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    room_night_inr: Decimal
+    food_per_day_inr: Decimal
+    local_transit_per_day_inr: Decimal
+    source_note: str
+    last_reviewed: date
+
+    @field_validator(
+        "room_night_inr",
+        "food_per_day_inr",
+        "local_transit_per_day_inr",
+        mode="before",
+    )
+    @classmethod
+    def check_amounts(cls, v: object) -> Decimal:
+        return _parse_non_negative_decimal(v)
+
+    @field_validator("source_note")
+    @classmethod
+    def check_note(cls, v: str) -> str:
+        return _validate_non_empty(v, "source_note")
+
+
+class VarianceBandsAssumption(BaseModel):
+    """Low/high multipliers for honest estimation range display."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    low_multiplier: Decimal = Decimal("0.90")
+    high_multiplier: Decimal = Decimal("1.15")
+
+    @field_validator("low_multiplier", "high_multiplier", mode="before")
+    @classmethod
+    def check_multiplier(cls, v: object) -> Decimal:
+        dec = _parse_non_negative_decimal(v)
+        if dec <= Decimal("0"):
+            raise ValueError("variance multiplier must be > 0")
+        return dec
+
+
 class CostAssumptionsDataset(ProvenancedRecord):
     """Top-level schema for data/cost_assumptions.json."""
 
@@ -320,8 +364,12 @@ class CostAssumptionsDataset(ProvenancedRecord):
     currency: Literal["INR"] = "INR"
     occupancy: OccupancyAssumptions
     contingency_percent: Decimal
+    variance_bands: VarianceBandsAssumption = Field(default_factory=VarianceBandsAssumption)
     stay_tiers: dict[Literal["budget", "midrange", "comfort"], StayTierAssumption]
     daily_costs_per_person: dict[Literal["budget", "midrange", "comfort"], DailyCostAssumption]
+    by_city: dict[str, dict[Literal["budget", "midrange", "comfort"], CityTierCostAssumption]] = (
+        Field(default_factory=dict)
+    )
 
     @field_validator("version")
     @classmethod
@@ -332,3 +380,22 @@ class CostAssumptionsDataset(ProvenancedRecord):
     @classmethod
     def check_contingency(cls, v: object) -> Decimal:
         return _parse_non_negative_decimal(v)
+
+    def for_city_tier(
+        self,
+        city_id: str,
+        tier: Literal["budget", "midrange", "comfort"],
+    ) -> CityTierCostAssumption:
+        """Resolve city+tier specific INR assumptions with default fallback."""
+        city_map = self.by_city.get(city_id)
+        if city_map and tier in city_map:
+            return city_map[tier]
+        stay = self.stay_tiers[tier]
+        daily = self.daily_costs_per_person[tier]
+        return CityTierCostAssumption(
+            room_night_inr=stay.nightly_rate_inr,
+            food_per_day_inr=daily.food_per_day_inr,
+            local_transit_per_day_inr=daily.local_transit_per_day_inr,
+            source_note=self.source_note,
+            last_reviewed=self.last_reviewed,
+        )

@@ -102,6 +102,8 @@ class BudgetSummary(BaseModel):
     breakdown: BudgetBreakdown
     requested_budget_inr: Decimal
     estimated_minimum_total_inr: Decimal
+    min_estimate_inr: Decimal = Decimal("0.00")
+    max_estimate_inr: Decimal = Decimal("0.00")
     difference_inr: Decimal
     per_person_estimated_inr: Decimal
     rooms_required: int

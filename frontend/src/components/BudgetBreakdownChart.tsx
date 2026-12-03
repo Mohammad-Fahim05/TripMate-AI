@@ -16,10 +16,27 @@ const SLICE_COLORS = [
   "#CBD5E1",
 ];
 
+function formatBudgetVariance(budget: BudgetSummary): { label: string; isOver: boolean } {
+  const rawDiff = budget.difference_inr.trim();
+  const isOver = rawDiff.startsWith("-") && Number(rawDiff) < 0;
+  if (isOver) {
+    const absAmount = rawDiff.slice(1);
+    return {
+      label: `₹${absAmount} over your ₹${budget.requested_budget_inr} budget`,
+      isOver: true,
+    };
+  }
+  return {
+    label: `₹${rawDiff} under your ₹${budget.requested_budget_inr} budget`,
+    isOver: false,
+  };
+}
+
 export function BudgetBreakdownChart({ budget, entryFeesInr }: BudgetBreakdownChartProps) {
   const { breakdown } = budget;
+  const variance = formatBudgetVariance(budget);
 
-  const chartData = [
+  const breakdownRows = [
     { name: "Transport", value: Number(breakdown.transport_inr), amount: breakdown.transport_inr },
     { name: "Hotel", value: Number(breakdown.hotel_inr), amount: breakdown.hotel_inr },
     { name: "Food", value: Number(breakdown.food_inr), amount: breakdown.food_inr },
@@ -30,11 +47,15 @@ export function BudgetBreakdownChart({ budget, entryFeesInr }: BudgetBreakdownCh
     },
     { name: "Entry Fees", value: Number(entryFeesInr), amount: entryFeesInr },
     {
-      name: "Contingency",
+      name: "Contingency (10%)",
       value: Number(breakdown.contingency_inr),
       amount: breakdown.contingency_inr,
     },
-  ].filter((item) => item.value > 0);
+  ];
+  const chartData = breakdownRows.filter((item) => item.value > 0);
+
+  const minRange = budget.min_estimate_inr ?? budget.estimated_minimum_total_inr;
+  const maxRange = budget.max_estimate_inr ?? budget.estimated_minimum_total_inr;
 
   return (
     <div className="print-break-inside-avoid rounded-2xl border border-slate-100 bg-white p-6 shadow-traveland-card">
@@ -77,11 +98,14 @@ export function BudgetBreakdownChart({ budget, entryFeesInr }: BudgetBreakdownCh
         </div>
 
         <div className="space-y-4 lg:col-span-7">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="rounded-xl bg-[#F9FAFB] p-3">
               <p className="text-[11px] font-medium text-[#747E88]">Estimated Total</p>
               <p className="mt-1 font-mono text-base font-bold text-[#38424D]">
                 INR {budget.estimated_minimum_total_inr}
+              </p>
+              <p className="mt-0.5 font-mono text-[11px] text-[#747E88]">
+                Range: ₹{minRange} – ₹{maxRange}
               </p>
             </div>
             <div className="rounded-xl bg-[#F9FAFB] p-3">
@@ -91,20 +115,23 @@ export function BudgetBreakdownChart({ budget, entryFeesInr }: BudgetBreakdownCh
               </p>
             </div>
             <div className="rounded-xl bg-[#F9FAFB] p-3">
-              <p className="text-[11px] font-medium text-[#747E88]">Remaining / Variance</p>
+              <p className="text-[11px] font-medium text-[#747E88]">Budget Comparison</p>
               <p
-                className={`mt-1 font-mono text-base font-bold ${
-                  Number(budget.difference_inr) < 0 ? "text-rose-600" : "text-emerald-700"
+                className={`mt-1 text-xs font-bold leading-snug ${
+                  variance.isOver ? "text-rose-600" : "text-emerald-700"
                 }`}
               >
-                INR {budget.difference_inr}
+                {variance.label}
               </p>
             </div>
           </div>
 
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-3">
-            {chartData.map((row, idx) => (
-              <div key={row.name} className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1">
+            {breakdownRows.map((row, idx) => (
+              <div
+                key={row.name}
+                className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1"
+              >
                 <dt className="flex items-center gap-1.5 text-[#747E88]">
                   <span
                     className="inline-block h-2.5 w-2.5 rounded-full"

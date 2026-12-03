@@ -182,6 +182,8 @@ const MOCK_PLAN_DETAIL: TripPlanDetailResponse = {
       },
       requested_budget_inr: "20000.00",
       estimated_minimum_total_inr: "9570.00",
+      min_estimate_inr: "8613.00",
+      max_estimate_inr: "11005.50",
       difference_inr: "10430.00",
       per_person_estimated_inr: "4785.00",
       rooms_required: 1,
@@ -313,7 +315,13 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
         },
         budget_summary: {
           ...updatedPlan.plan.budget_summary,
+          requested_budget_inr: "6000.00",
           estimated_minimum_total_inr: "7185.00",
+          min_estimate_inr: "6466.50",
+          max_estimate_inr: "8262.75",
+          difference_inr: "-1185.00",
+          is_feasible: false,
+          feasibility_status: "insufficient",
           breakdown: {
             ...updatedPlan.plan.budget_summary.breakdown,
             transport_inr: "1341.24",
@@ -321,6 +329,40 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
           },
         },
       },
+      budget_levers: [
+        {
+          lever_id: "switch_transport:trn_del_jai",
+          kind: "switch_transport",
+          title: "Switch to Train (Ajmer Shatabdi)",
+          description: "Lower transport cost option.",
+          target_record_id: "trn_del_jai",
+          target_tier: null,
+          target_nights: null,
+          new_total_inr: "5500.00",
+          new_min_estimate_inr: "4950.00",
+          new_max_estimate_inr: "6325.00",
+          savings_inr: "1685.00",
+          fits_budget: true,
+        },
+      ],
+    };
+
+    const leverAppliedPlan: TripPlanDetailResponse = {
+      ...MOCK_PLAN_DETAIL,
+      plan: {
+        ...MOCK_PLAN_DETAIL.plan,
+        budget_summary: {
+          ...MOCK_PLAN_DETAIL.plan.budget_summary,
+          requested_budget_inr: "6000.00",
+          estimated_minimum_total_inr: "5500.00",
+          min_estimate_inr: "4950.00",
+          max_estimate_inr: "6325.00",
+          difference_inr: "500.00",
+          is_feasible: true,
+          feasibility_status: "tight",
+        },
+      },
+      budget_levers: [],
     };
 
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
@@ -363,6 +405,9 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       if (url.endsWith("/api/v1/plans/plan-1/transport") && method === "PATCH") {
         return Promise.resolve(new Response(JSON.stringify(switchedPlan), { status: 200 }));
       }
+      if (url.endsWith("/api/v1/plans/plan-1/apply-lever") && method === "POST") {
+        return Promise.resolve(new Response(JSON.stringify(leverAppliedPlan), { status: 200 }));
+      }
       if (url.endsWith("/api/v1/plans") && method === "POST") {
         return Promise.resolve(
           new Response(
@@ -395,10 +440,13 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
 
     render(<App />);
 
-    // Auto-restored plan from session history renders budget & itinerary
+    // Auto-restored plan from session history renders budget range, contingency & positive phrasing
     await waitFor(() => {
       expect(screen.getAllByText(/INR 9570\.00/i).length).toBeGreaterThanOrEqual(1);
     });
+    expect(screen.getByText(/Range: ₹8613\.00 – ₹11005\.50/i)).toBeInTheDocument();
+    expect(screen.getByText(/Contingency \(10%\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/₹10430\.00 under your ₹20000\.00 budget/i)).toBeInTheDocument();
     expect(screen.getByText("Amer Fort")).toBeInTheDocument();
 
     // Open Session History drawer and verify saved plan appears
@@ -412,12 +460,22 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       expect(screen.getAllByText(/INR 9350\.00/i).length).toBeGreaterThanOrEqual(1);
     });
 
-    // Switch transport mode from train to bus via PATCH /transport
+    // Switch transport mode -> triggers over-budget positive phrasing + Fit My Budget levers
     fireEvent.click(
       screen.getByRole("button", { name: "Select transport bus rate_bus_intercity_delhi_jaipur" })
     );
     await waitFor(() => {
       expect(screen.getAllByText(/INR 7185\.00/i).length).toBeGreaterThanOrEqual(1);
+    });
+    expect(screen.getByText(/₹1185\.00 over your ₹6000\.00 budget/i)).toBeInTheDocument();
+    expect(screen.getByText(/Fit My Budget/i)).toBeInTheDocument();
+
+    // Apply savings lever via POST /apply-lever -> updates total to INR 5500.00
+    fireEvent.click(
+      screen.getByRole("button", { name: "Apply lever switch_transport:trn_del_jai" })
+    );
+    await waitFor(() => {
+      expect(screen.getAllByText(/INR 5500\.00/i).length).toBeGreaterThanOrEqual(1);
     });
 
     // Submit a ₹2,000 low-budget request and verify Continue Anyway warning banner

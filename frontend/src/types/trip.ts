@@ -59,6 +59,8 @@ export interface BudgetSummary {
   breakdown: BudgetBreakdown;
   requested_budget_inr: string;
   estimated_minimum_total_inr: string;
+  min_estimate_inr?: string;
+  max_estimate_inr?: string;
   difference_inr: string;
   per_person_estimated_inr: string;
   rooms_required: number;
@@ -217,6 +219,21 @@ export interface FinalTripPlanPayload {
   provenance_summary: Record<string, Provenance>;
 }
 
+export interface BudgetLever {
+  lever_id: string;
+  kind: "switch_transport" | "downgrade_hotel_tier" | "shorten_trip";
+  title: string;
+  description: string;
+  target_record_id: string | null;
+  target_tier: "budget" | "midrange" | "comfort" | null;
+  target_nights: number | null;
+  new_total_inr: string;
+  new_min_estimate_inr: string;
+  new_max_estimate_inr: string;
+  savings_inr: string;
+  fits_budget: boolean;
+}
+
 export interface TripPlanDetailResponse {
   id: string;
   session_id: string;
@@ -224,6 +241,7 @@ export interface TripPlanDetailResponse {
   created_at: string;
   plan: FinalTripPlanPayload;
   events: AgentEventItem[];
+  budget_levers?: BudgetLever[];
 }
 
 export interface TripPlanSummaryItem {

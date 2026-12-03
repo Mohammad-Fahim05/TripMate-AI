@@ -1,6 +1,7 @@
-import { Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { Pencil, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
 import {
+  useApplyBudgetLever,
   useCityAttractions,
   useRegenerateDay,
   useSwitchTransport,
@@ -28,11 +29,13 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
   const { plan } = detail;
   const { budget_summary: budget, transport, hotel, itinerary } = plan;
   const rankedOptions = plan.ranked_transport_options ?? [];
+  const budgetLevers = detail.budget_levers ?? [];
 
   const attractionsQuery = useCityAttractions(plan.destination_city_id);
   const updateActivities = useUpdateDayActivities();
   const regenerateDay = useRegenerateDay();
   const switchTransport = useSwitchTransport();
+  const applyLever = useApplyBudgetLever();
 
   const [editingDay, setEditingDay] = useState<number | null>(null);
   const [draftSlots, setDraftSlots] = useState<DayActivityEditItem[]>([]);
@@ -93,6 +96,16 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
     setActionError(null);
     switchTransport.mutate(
       { planId: detail.id, recordId },
+      {
+        onError: (err) => setActionError(err.message),
+      }
+    );
+  }
+
+  function handleApplyBudgetLever(leverId: string) {
+    setActionError(null);
+    applyLever.mutate(
+      { planId: detail.id, leverId },
       {
         onError: (err) => setActionError(err.message),
       }
@@ -235,6 +248,69 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
         budget={budget}
         entryFeesInr={itinerary.total_entry_fees_inr}
       />
+
+      {!budget.is_feasible && budgetLevers.length > 0 ? (
+        <section
+          aria-label="Fit My Budget Levers"
+          className="no-print rounded-2xl border-2 border-[#EEC41E] bg-[#EEC41E]/10 p-6 shadow-traveland-card"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-5 w-5 text-[#D9B115]" />
+              <div>
+                <h3 className="text-base font-bold text-[#38424D]">
+                  Fit My Budget — Deterministic Cost Levers
+                </h3>
+                <p className="text-xs text-[#747E88]">
+                  Exact Python Decimal alternatives to reduce costs without re-running AI agents.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+            {budgetLevers.map((lever) => (
+              <div
+                key={lever.lever_id}
+                className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded-full bg-[#38424D] px-2.5 py-0.5 text-[10px] font-semibold text-white uppercase">
+                      Save ₹{lever.savings_inr}
+                    </span>
+                    {lever.fits_budget ? (
+                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                        Fits Budget
+                      </span>
+                    ) : null}
+                  </div>
+                  <h4 className="mt-2 text-sm font-bold text-[#38424D]">{lever.title}</h4>
+                  <p className="mt-1 text-xs text-[#747E88]">{lever.description}</p>
+                </div>
+
+                <div className="mt-4 space-y-2 border-t border-slate-100 pt-3">
+                  <p className="font-mono text-xs font-bold text-[#38424D]">
+                    New Total: INR {lever.new_total_inr}
+                  </p>
+                  <p className="font-mono text-[11px] text-[#747E88]">
+                    Range: ₹{lever.new_min_estimate_inr} – ₹{lever.new_max_estimate_inr}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={applyLever.isPending}
+                    onClick={() => handleApplyBudgetLever(lever.lever_id)}
+                    aria-label={`Apply lever ${lever.lever_id}`}
+                    className="w-full rounded-full bg-[#EEC41E] px-4 py-1.5 text-xs font-semibold text-[#38424D] shadow-traveland-gold transition hover:bg-[#D9B115] disabled:opacity-50"
+                  >
+                    {applyLever.isPending ? "Applying..." : "Apply Savings Lever"}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <TripMap hotel={hotel} itinerary={itinerary} />
 

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  applyBudgetLever,
   fetchCityAttractions,
   fetchDestinations,
   fetchJobStatus,
@@ -112,6 +113,17 @@ export function useSwitchTransport() {
   const queryClient = useQueryClient();
   return useMutation<TripPlanDetailResponse, Error, { planId: string; recordId: string }>({
     mutationFn: ({ planId, recordId }) => switchPlanTransport(planId, recordId),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["trip-plan", updated.id], updated);
+      void queryClient.invalidateQueries({ queryKey: ["session-plans"] });
+    },
+  });
+}
+
+export function useApplyBudgetLever() {
+  const queryClient = useQueryClient();
+  return useMutation<TripPlanDetailResponse, Error, { planId: string; leverId: string }>({
+    mutationFn: ({ planId, leverId }) => applyBudgetLever(planId, leverId),
     onSuccess: (updated) => {
       queryClient.setQueryData(["trip-plan", updated.id], updated);
       void queryClient.invalidateQueries({ queryKey: ["session-plans"] });

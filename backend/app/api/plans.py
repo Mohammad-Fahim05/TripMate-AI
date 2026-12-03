@@ -12,6 +12,8 @@ from app.db.session import get_db
 from app.guardrails.input_guardrails import InputGuardrailError, sanitize_and_validate_input
 from app.models.entities import AgentEventModel, PlanningJobModel, SessionModel, utc_now
 from app.schemas.plans import (
+    ApplyBudgetLeverRequest,
+    BudgetOptionsResponse,
     DayActivitiesUpdateRequest,
     DayRegenerateRequest,
     TransportSwitchRequest,
@@ -23,7 +25,9 @@ from app.schemas.plans import (
 from app.services.budget_service import evaluate_budget
 from app.services.catalog_service import TripCatalog
 from app.services.planning_service import (
+    apply_plan_budget_lever,
     build_plan_detail_response,
+    get_plan_budget_options,
     list_session_plans,
     regenerate_day_itinerary,
     run_planning_job,
@@ -175,12 +179,54 @@ def create_trip_plan(
 )
 def read_trip_plan(
     plan_id: str,
+    request: Request,
     db: Session = Depends(get_db),  # noqa: B008
     current_session: SessionModel = Depends(get_current_session),  # noqa: B008
 ) -> TripPlanDetailResponse:
     """Return a persisted TripPlanModel enforcing strict cross-session ownership."""
     plan_row = get_owned_plan(db, plan_id, current_session.id)
-    return build_plan_detail_response(db, plan_row)
+    catalog: TripCatalog = request.app.state.catalog
+    return build_plan_detail_response(db, plan_row, catalog=catalog)
+
+
+@router.get(
+    "/{plan_id}/budget-options",
+    response_model=BudgetOptionsResponse,
+    summary="Compute deterministic Decimal cost-saving levers for an over-budget plan",
+)
+def read_budget_options(
+    plan_id: str,
+    request: Request,
+    db: Session = Depends(get_db),  # noqa: B008
+    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+) -> BudgetOptionsResponse:
+    """Return deterministic transport, hotel-tier, and trip-length levers."""
+    plan_row = get_owned_plan(db, plan_id, current_session.id)
+    catalog: TripCatalog = request.app.state.catalog
+    return get_plan_budget_options(plan_row=plan_row, catalog=catalog)
+
+
+@router.post(
+    "/{plan_id}/apply-lever",
+    response_model=TripPlanDetailResponse,
+    summary="Apply a budget-fit lever deterministically and recalculate Decimal budget",
+)
+def post_apply_budget_lever(
+    plan_id: str,
+    payload: ApplyBudgetLeverRequest,
+    request: Request,
+    db: Session = Depends(get_db),  # noqa: B008
+    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+) -> TripPlanDetailResponse:
+    """Apply selected savings lever without calling any LLM and persist Decimal budget."""
+    plan_row = get_owned_plan(db, plan_id, current_session.id)
+    catalog: TripCatalog = request.app.state.catalog
+    return apply_plan_budget_lever(
+        db=db,
+        plan_row=plan_row,
+        lever_id=payload.lever_id,
+        catalog=catalog,
+    )
 
 
 @router.patch(

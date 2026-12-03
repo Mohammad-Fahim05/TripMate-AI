@@ -28,6 +28,13 @@ def test_committed_offline_data_is_valid_and_covers_8_indian_cities() -> None:
     assert {r.mode for r in catalog.transport_options.per_km_rates} == {"bus", "cab"}
     assert len(catalog.transport_options.flight_routes) >= 1
     assert catalog.cost_assumptions.currency == "INR"
+    assert catalog.cost_assumptions.version == "2026.12.2"
+    assert set(catalog.cost_assumptions.by_city.keys()) == {c.city_id for c in catalog.cities}
+    for city in catalog.cities:
+        tier_map = catalog.cost_assumptions.by_city[city.city_id]
+        assert set(tier_map.keys()) == {"budget", "midrange", "comfort"}
+        for tier_entry in tier_map.values():
+            assert tier_entry.source_note.strip()
 
     # Sprint 1: 12-15 grounded attractions per city
     for city in catalog.cities:
@@ -113,4 +120,29 @@ def test_rejects_duplicate_city_ids(tmp_path: Path) -> None:
     (tmp_path / "cities/cities.json").write_text(json.dumps(cities), encoding="utf-8")
 
     with pytest.raises(ValueError, match="Duplicate city_id"):
+        load_and_validate_catalog(tmp_path)
+
+
+def test_rejects_implausible_city_tier_daily_costs(tmp_path: Path) -> None:
+    data_dir = Path(__file__).resolve().parents[2] / "data"
+    for sub in ("cities", "hotels", "attractions"):
+        (tmp_path / sub).mkdir(parents=True, exist_ok=True)
+
+    for rel in (
+        "cities/cities.json",
+        "hotels/hotels.json",
+        "attractions/attractions.json",
+        "route_data.json",
+        "transport_options.json",
+        "cost_assumptions.json",
+    ):
+        (tmp_path / rel).write_text((data_dir / rel).read_text(encoding="utf-8"), encoding="utf-8")
+
+    assumptions = json.loads((tmp_path / "cost_assumptions.json").read_text(encoding="utf-8"))
+    assumptions["by_city"]["varanasi"]["midrange"]["food_per_day_inr"] = "25.00"
+    (tmp_path / "cost_assumptions.json").write_text(
+        json.dumps(assumptions), encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match="Plausibility check failed"):
         load_and_validate_catalog(tmp_path)

@@ -14,7 +14,6 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 
 from app.agents.llm_provider import LLMClient
-from app.core.decimal_utils import quantize_inr
 from app.guardrails.input_guardrails import LLMCallBudget
 from app.guardrails.output_verification import (
     deterministic_itinerary_fallback,
@@ -36,7 +35,8 @@ from app.schemas.agents import (
     ValidatedTransportPlan,
 )
 from app.schemas.catalog import AttractionRecord, HotelRecord, Provenance
-from app.schemas.trip import BudgetBreakdown, BudgetSummary, TripProfile
+from app.schemas.trip import BudgetSummary, TripProfile
+from app.services.budget_service import build_budget_summary
 from app.services.catalog_service import TripCatalog
 from app.services.transport_provider import (
     TransportOption,
@@ -80,80 +80,15 @@ def compute_final_budget_summary(
     catalog: TripCatalog,
 ) -> BudgetSummary:
     """Recompute deterministic Decimal BudgetSummary from grounded agent selections."""
-    assumptions = catalog.cost_assumptions
-    daily = assumptions.daily_costs_per_person[profile.stay_tier]
-
-    transport_inr = transport_plan.option.round_trip_group_fare_inr
-    hotel_inr = hotel_plan.total_hotel_inr
-    food_inr = quantize_inr(
-        Decimal(profile.num_travelers) * daily.food_per_day_inr * Decimal(profile.days)
-    )
-    local_transit_inr = quantize_inr(
-        Decimal(profile.num_travelers) * daily.local_transit_per_day_inr * Decimal(profile.days)
-    )
-    subtotal_inr = quantize_inr(
-        transport_inr
-        + hotel_inr
-        + food_inr
-        + local_transit_inr
-        + itinerary_plan.total_entry_fees_inr
-    )
-    contingency_inr = quantize_inr(subtotal_inr * assumptions.contingency_percent / Decimal("100"))
-    estimated_total_inr = quantize_inr(subtotal_inr + contingency_inr)
-    difference_inr = quantize_inr(profile.total_budget_inr - estimated_total_inr)
-    per_person_inr = quantize_inr(estimated_total_inr / Decimal(profile.num_travelers))
-
-    is_feasible = profile.total_budget_inr >= estimated_total_inr
-    tight_threshold = quantize_inr(estimated_total_inr * Decimal("0.10"))
-
-    warning_message: str | None = None
-    requires_continue_anyway = False
-    if not is_feasible:
-        shortfall = quantize_inr(estimated_total_inr - profile.total_budget_inr)
-        feasibility_status = "insufficient"
-        requires_continue_anyway = True
-        warning_message = (
-            f"Budget INR {profile.total_budget_inr} is below the planned INR {estimated_total_inr} "
-            f"(shortfall INR {shortfall})."
-        )
-    elif difference_inr < tight_threshold:
-        feasibility_status = "tight"
-        warning_message = (
-            f"Budget INR {profile.total_budget_inr} leaves a slim buffer of INR {difference_inr}."
-        )
-    else:
-        feasibility_status = "feasible"
-
-    breakdown = BudgetBreakdown(
-        transport_inr=transport_inr,
-        hotel_inr=hotel_inr,
-        food_inr=food_inr,
-        local_transit_inr=local_transit_inr,
-        contingency_inr=contingency_inr,
-        subtotal_inr=subtotal_inr,
-        estimated_minimum_total_inr=estimated_total_inr,
-    )
-
-    return BudgetSummary(
-        currency="INR",
-        breakdown=breakdown,
-        requested_budget_inr=profile.total_budget_inr,
-        estimated_minimum_total_inr=estimated_total_inr,
-        difference_inr=difference_inr,
-        per_person_estimated_inr=per_person_inr,
+    return build_budget_summary(
+        profile=profile,
+        transport_inr=transport_plan.option.round_trip_group_fare_inr,
+        hotel_inr=hotel_plan.total_hotel_inr,
         rooms_required=hotel_plan.rooms_required,
-        nights=profile.nights,
-        days=profile.days,
-        num_travelers=profile.num_travelers,
-        feasibility_status=feasibility_status,
-        is_feasible=is_feasible,
-        requires_continue_anyway=requires_continue_anyway,
-        continue_anyway_acknowledged=profile.continue_anyway,
-        can_proceed=is_feasible or profile.continue_anyway,
-        warning_message=warning_message,
+        entry_fees_inr=itinerary_plan.total_entry_fees_inr,
         transport_mode_assumed=f"{transport_plan.option.mode}:{transport_plan.option.record_id}",
-        assumptions_version=assumptions.version,
-        provenance="ESTIMATE",
+        catalog=catalog,
+        insufficient_mode="final",
     )
 
 

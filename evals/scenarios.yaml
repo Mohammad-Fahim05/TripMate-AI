@@ -16,6 +16,7 @@ scenarios:
     quality_assertions:
       no_duplicate_attractions: true
       min_middle_day_slots: 2
+      city_tier_cost_sanity: true
 
   - id: eval_02_delhi_agra_weekend
     description: Weekend Delhi to Agra trip via train
@@ -111,6 +112,7 @@ scenarios:
       min_middle_day_slots: 2
       forbid_bus_over_800km: true
       require_flight_or_train_over_800km: true
+      city_tier_cost_sanity: true
 
   - id: eval_08_udaipur_goa_group
     description: 3-day 4-traveler Udaipur to Goa group trip (> 800 km flight/train only)
@@ -131,6 +133,7 @@ scenarios:
       min_middle_day_slots: 2
       forbid_bus_over_800km: true
       require_flight_or_train_over_800km: true
+      city_tier_cost_sanity: true
 
   - id: eval_09_missing_dates_rejected
     description: Missing start_date and end_date must be rejected without silent defaults

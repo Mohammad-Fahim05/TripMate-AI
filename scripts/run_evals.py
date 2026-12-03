@@ -27,7 +27,11 @@ from app.core.config import Settings  # noqa: E402
 from app.core.decimal_utils import quantize_inr  # noqa: E402
 from app.guardrails.output_verification import is_valid_pacing_block_id  # noqa: E402
 from app.main import create_app  # noqa: E402
-from app.services.catalog_service import TripCatalog, load_and_validate_catalog  # noqa: E402
+from app.services.catalog_service import (  # noqa: E402
+    TIER_PLAUSIBILITY_BOUNDS_INR,
+    TripCatalog,
+    load_and_validate_catalog,
+)
 from app.services.transport_provider import LocalTransportProvider, RailRadarAdapter  # noqa: E402
 
 
@@ -120,6 +124,33 @@ def _verify_sprint1_quality(
             if not ({"flight", "train"} & offered_modes):
                 failures.append("neither_flight_nor_train_offered_over_800km")
 
+    # 4. Sprint 2 per-city/tier daily cost sanity bounds check
+    budget = plan["budget_summary"]
+    days_count = int(budget["days"])
+    travelers_count = int(budget["num_travelers"])
+    stay_tier = plan["hotel"]["tier"]
+    dest_city_id = plan["destination_city_id"]
+    city_tier_expected = catalog.cost_assumptions.for_city_tier(dest_city_id, stay_tier)
+    divisor = Decimal(days_count * travelers_count)
+    actual_food_ppd = quantize_inr(Decimal(budget["breakdown"]["food_inr"]) / divisor)
+    actual_transit_ppd = quantize_inr(
+        Decimal(budget["breakdown"]["local_transit_inr"]) / divisor
+    )
+    food_low, food_high = TIER_PLAUSIBILITY_BOUNDS_INR[stay_tier]["food_per_day_inr"]
+    transit_low, transit_high = TIER_PLAUSIBILITY_BOUNDS_INR[stay_tier][
+        "local_transit_per_day_inr"
+    ]
+    if actual_food_ppd != city_tier_expected.food_per_day_inr or not (
+        food_low <= actual_food_ppd <= food_high
+    ):
+        failures.append(f"implausible_food_per_day:{dest_city_id}:{stay_tier}:{actual_food_ppd}")
+    if actual_transit_ppd != city_tier_expected.local_transit_per_day_inr or not (
+        transit_low <= actual_transit_ppd <= transit_high
+    ):
+        failures.append(
+            f"implausible_transit_per_day:{dest_city_id}:{stay_tier}:{actual_transit_ppd}"
+        )
+
     return failures
 
 
@@ -143,6 +174,10 @@ def _verify_budget_consistency(plan: dict[str, Any], catalog: TripCatalog) -> bo
         and Decimal(b["contingency_inr"]) == expected_contingency
         and Decimal(b["estimated_minimum_total_inr"]) == expected_total
         and Decimal(plan["budget_summary"]["estimated_minimum_total_inr"]) == expected_total
+        and Decimal(plan["budget_summary"]["min_estimate_inr"])
+        <= expected_total
+        <= Decimal(plan["budget_summary"]["max_estimate_inr"])
+        and Decimal(plan["budget_summary"]["min_estimate_inr"]) > Decimal("0.00")
         and str(expected_total) in plan["narrative"]
     )
 

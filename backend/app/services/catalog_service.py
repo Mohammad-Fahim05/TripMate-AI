@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 from pydantic import TypeAdapter
@@ -105,6 +106,8 @@ def load_and_validate_catalog(data_dir: Path | None = None) -> TripCatalog:
         if r.origin_city_id not in valid_city_ids or r.destination_city_id not in valid_city_ids:
             raise ValueError(f"Route {r.route_id} references unknown city_id")
 
+    validate_cost_assumptions_plausibility(cost_assumptions, valid_city_ids)
+
     return TripCatalog(
         cities=tuple(cities),
         hotels=tuple(hotels),
@@ -113,3 +116,68 @@ def load_and_validate_catalog(data_dir: Path | None = None) -> TripCatalog:
         transport_options=transport_options,
         cost_assumptions=cost_assumptions,
     )
+
+
+# Plausible Indian domestic INR bounds per tier (Phase B guardrail)
+TIER_PLAUSIBILITY_BOUNDS_INR: dict[str, dict[str, tuple[Decimal, Decimal]]] = {
+    "budget": {
+        "room_night_inr": (Decimal("400.00"), Decimal("2500.00")),
+        "food_per_day_inr": (Decimal("200.00"), Decimal("900.00")),
+        "local_transit_per_day_inr": (Decimal("100.00"), Decimal("600.00")),
+    },
+    "midrange": {
+        "room_night_inr": (Decimal("1200.00"), Decimal("5000.00")),
+        "food_per_day_inr": (Decimal("350.00"), Decimal("1400.00")),
+        "local_transit_per_day_inr": (Decimal("200.00"), Decimal("1000.00")),
+    },
+    "comfort": {
+        "room_night_inr": (Decimal("3000.00"), Decimal("15000.00")),
+        "food_per_day_inr": (Decimal("700.00"), Decimal("3000.00")),
+        "local_transit_per_day_inr": (Decimal("400.00"), Decimal("2000.00")),
+    },
+}
+
+
+def validate_cost_assumptions_plausibility(
+    cost_assumptions: CostAssumptionsDataset,
+    valid_city_ids: set[str],
+) -> None:
+    """Ensure every supported city and tier has plausible Indian INR cost assumptions."""
+    if not cost_assumptions.by_city:
+        raise ValueError("cost_assumptions.by_city must cover all supported cities")
+
+    missing_cities = sorted(valid_city_ids - set(cost_assumptions.by_city.keys()))
+    if missing_cities:
+        raise ValueError(f"cost_assumptions.by_city missing cities: {missing_cities}")
+
+    for city_id in sorted(valid_city_ids):
+        tier_map = cost_assumptions.by_city[city_id]
+        for tier in ("budget", "midrange", "comfort"):
+            entry = tier_map.get(tier)
+            if entry is None:
+                raise ValueError(f"cost_assumptions.by_city['{city_id}'] missing tier '{tier}'")
+            bounds = TIER_PLAUSIBILITY_BOUNDS_INR[tier]
+            for field_name, (low, high) in bounds.items():
+                val: Decimal = getattr(entry, field_name)
+                if not (low <= val <= high):
+                    raise ValueError(
+                        f"Plausibility check failed: {city_id}.{tier}.{field_name}={val} INR "
+                        f"is outside plausible Indian bounds [{low}, {high}]"
+                    )
+        # Monotonicity across tiers within each city
+        if not (
+            tier_map["budget"].room_night_inr
+            < tier_map["midrange"].room_night_inr
+            < tier_map["comfort"].room_night_inr
+        ):
+            raise ValueError(
+                f"Plausibility check failed: {city_id} room_night_inr must increase with tier"
+            )
+        if not (
+            tier_map["budget"].food_per_day_inr
+            < tier_map["midrange"].food_per_day_inr
+            < tier_map["comfort"].food_per_day_inr
+        ):
+            raise ValueError(
+                f"Plausibility check failed: {city_id} food_per_day_inr must increase with tier"
+            )
