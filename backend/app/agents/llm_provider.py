@@ -3,6 +3,7 @@
 import json
 import logging
 import threading
+import time
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 
@@ -548,6 +549,61 @@ class FakeLLM:
         raise ValueError(f"Unsupported agent_name: {agent_name}")
 
 
+AGENT_GEMINI_RESPONSE_SCHEMAS: dict[str, dict[str, Any]] = {
+    "transport": {
+        "type": "OBJECT",
+        "properties": {
+            "selected_record_id": {"type": "STRING"},
+            "rationale": {"type": "STRING"},
+        },
+        "required": ["selected_record_id", "rationale"],
+    },
+    "hotel": {
+        "type": "OBJECT",
+        "properties": {
+            "selected_record_id": {"type": "STRING"},
+            "rationale": {"type": "STRING"},
+        },
+        "required": ["selected_record_id", "rationale"],
+    },
+    "itinerary": {
+        "type": "OBJECT",
+        "properties": {
+            "slots": {
+                "type": "ARRAY",
+                "items": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "attraction_record_id": {"type": "STRING"},
+                        "day_number": {"type": "INTEGER"},
+                        "start_hour": {"type": "INTEGER"},
+                        "end_hour": {"type": "INTEGER"},
+                        "activity_note": {"type": "STRING"},
+                    },
+                    "required": [
+                        "attraction_record_id",
+                        "day_number",
+                        "start_hour",
+                        "end_hour",
+                        "activity_note",
+                    ],
+                },
+            }
+        },
+        "required": ["slots"],
+    },
+    "final_response": {
+        "type": "OBJECT",
+        "properties": {
+            "summary_template": {"type": "STRING"},
+            "highlights": {"type": "ARRAY", "items": {"type": "STRING"}},
+            "travel_tips": {"type": "ARRAY", "items": {"type": "STRING"}},
+        },
+        "required": ["summary_template", "highlights", "travel_tips"],
+    },
+}
+
+
 class OpenAICompatibleJSONClient:
     """Lightweight REST client for Groq, Ollama, or Gemini JSON-mode endpoints."""
 
@@ -558,7 +614,7 @@ class OpenAICompatibleJSONClient:
         model: str,
         api_key: str,
         ollama_base_url: str,
-        timeout_seconds: float = 15.0,
+        timeout_seconds: float = 30.0,
         max_tokens_per_job: int = 16_000,
         token_budget: JobTokenBudget | None = None,
         daily_tracker: DailyTokenTracker | None = None,
@@ -574,6 +630,16 @@ class OpenAICompatibleJSONClient:
             daily_tracker=daily_tracker,
         )
         self._http_client = http_client
+        self._owned_client: httpx.Client | None = None
+        self._client_lock = threading.Lock()
+
+    def _get_client(self) -> httpx.Client:
+        if self._http_client is not None:
+            return self._http_client
+        with self._client_lock:
+            if self._owned_client is None:
+                self._owned_client = httpx.Client(timeout=self.timeout_seconds)
+            return self._owned_client
 
     def get_token_usage(self) -> dict[str, Any]:
         """Return accumulated token metrics for the current job."""
@@ -588,8 +654,9 @@ class OpenAICompatibleJSONClient:
         payload: dict[str, Any],
     ) -> dict[str, Any]:
         try:
+            client = self._get_client()
             if self._http_client is not None:
-                resp = self._http_client.post(
+                resp = client.post(
                     url,
                     headers=headers,
                     params=params,
@@ -599,10 +666,20 @@ class OpenAICompatibleJSONClient:
                 resp.raise_for_status()
                 return dict(resp.json())
 
-            with httpx.Client(timeout=self.timeout_seconds) as client:
-                resp = client.post(url, headers=headers, params=params, json=payload)
+            for attempt in range(2):
+                resp = client.post(
+                    url,
+                    headers=headers,
+                    params=params,
+                    json=payload,
+                    timeout=self.timeout_seconds,
+                )
+                if resp.status_code in {429, 503} and attempt == 0:
+                    time.sleep(1.0)
+                    continue
                 resp.raise_for_status()
                 return dict(resp.json())
+            return dict(resp.json())
         except httpx.TimeoutException as exc:
             raise TimeoutError(
                 f"LLM provider '{self.provider}' timed out after {self.timeout_seconds}s"
@@ -613,7 +690,7 @@ class OpenAICompatibleJSONClient:
     def generate_json(
         self,
         *,
-        agent_name: str,  # noqa: ARG002
+        agent_name: str,
         system_prompt: str,
         user_data: dict[str, Any],
         retry_feedback: str | None = None,
@@ -627,7 +704,7 @@ class OpenAICompatibleJSONClient:
 
         est_prompt = estimate_tokens(system_prompt + user_content)
         remaining = self.token_budget.ensure_available(est_prompt)
-        max_completion_tokens = min(2048, remaining)
+        max_completion_tokens = min(4096, remaining)
 
         if self.provider == "ollama":
             model = self.model or "llama3.1:8b"
@@ -673,16 +750,24 @@ class OpenAICompatibleJSONClient:
             return content
 
         model = self.model or "gemini-3.5-flash-lite"
+        generation_config: dict[str, Any] = {
+            "responseMimeType": "application/json",
+            "maxOutputTokens": max_completion_tokens,
+            "temperature": 0.2,
+        }
+        response_schema = AGENT_GEMINI_RESPONSE_SCHEMAS.get(agent_name)
+        if response_schema is not None:
+            generation_config["responseSchema"] = response_schema
+        if model.startswith("gemini-3"):
+            generation_config["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
+
         body = self._post_json(
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
             headers={"x-goog-api-key": self.api_key},
             payload={
                 "systemInstruction": {"parts": [{"text": system_prompt}]},
                 "contents": [{"role": "user", "parts": [{"text": user_content}]}],
-                "generationConfig": {
-                    "responseMimeType": "application/json",
-                    "maxOutputTokens": max_completion_tokens,
-                },
+                "generationConfig": generation_config,
             },
         )
         content = str(body["candidates"][0]["content"]["parts"][0]["text"])

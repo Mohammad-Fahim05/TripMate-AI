@@ -7,6 +7,7 @@ import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -159,10 +160,12 @@ def test_real_llm_client_timeout_and_usage_tracking() -> None:
 
     seen_urls: list[str] = []
     seen_headers: list[httpx.Headers] = []
+    seen_bodies: list[dict[str, Any]] = []
 
     def gemini_ok_handler(request: httpx.Request) -> httpx.Response:
         seen_urls.append(str(request.url))
         seen_headers.append(request.headers)
+        seen_bodies.append(json.loads(request.content.decode("utf-8")))
         return httpx.Response(
             200,
             json={
@@ -189,6 +192,10 @@ def test_real_llm_client_timeout_and_usage_tracking() -> None:
     assert seen_urls and "/v1beta/models/gemini-3.5-flash-lite:generateContent" in seen_urls[0]
     assert "key=" not in seen_urls[0]
     assert seen_headers[0].get("x-goog-api-key") == "test-key"
+    gen_cfg = seen_bodies[0]["generationConfig"]
+    assert gen_cfg["responseMimeType"] == "application/json"
+    assert gen_cfg["responseSchema"]["required"] == ["selected_record_id", "rationale"]
+    assert gen_cfg["thinkingConfig"] == {"thinkingLevel": "MINIMAL"}
 
     settings = Settings(
         llm_provider="fake",

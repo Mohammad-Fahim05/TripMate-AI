@@ -74,7 +74,7 @@ class Settings(BaseSettings):
     max_llm_calls_per_job: int = 12
     max_tokens_per_job: int = 16_000
     max_daily_tokens: int = 500_000
-    llm_request_timeout_seconds: float = 15.0
+    llm_request_timeout_seconds: float = 30.0
     max_agent_retries: int = 1
     max_itinerary_revisions: int = 2
 
