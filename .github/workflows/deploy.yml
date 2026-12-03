@@ -24,18 +24,21 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       image_tag: ${{ steps.meta.outputs.image_tag }}
+      owner: ${{ steps.meta.outputs.owner }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Resolve immutable image tag
+      - name: Resolve immutable image tag and lowercase owner
         id: meta
         run: |
           TAG="${{ inputs.image_tag }}"
           if [ -z "$TAG" ]; then
             TAG="${{ github.sha }}"
           fi
+          OWNER=$(printf '%s' "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           echo "image_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "owner=${OWNER}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -54,8 +57,8 @@ jobs:
           file: backend/Dockerfile
           push: true
           tags: |
-            ghcr.io/${{ github.repository_owner }}/tripmate-ai-backend:${{ steps.meta.outputs.image_tag }}
-            ghcr.io/${{ github.repository_owner }}/tripmate-ai-backend:latest
+            ghcr.io/${{ steps.meta.outputs.owner }}/tripmate-ai-backend:${{ steps.meta.outputs.image_tag }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/tripmate-ai-backend:latest
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
 
@@ -66,8 +69,8 @@ jobs:
           file: frontend/Dockerfile
           push: true
           tags: |
-            ghcr.io/${{ github.repository_owner }}/tripmate-ai-frontend:${{ steps.meta.outputs.image_tag }}
-            ghcr.io/${{ github.repository_owner }}/tripmate-ai-frontend:latest
+            ghcr.io/${{ steps.meta.outputs.owner }}/tripmate-ai-frontend:${{ steps.meta.outputs.image_tag }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/tripmate-ai-frontend:latest
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
 
@@ -79,10 +82,28 @@ jobs:
       name: staging
       url: ${{ vars.STAGING_URL }}
     steps:
+      - name: Check Staging deployment configuration
+        id: config
+        env:
+          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          HOST: ${{ secrets.STAGING_HOST }}
+          USER: ${{ secrets.STAGING_USER }}
+          DEPLOY_PATH: ${{ secrets.STAGING_DEPLOY_PATH }}
+          STAGING_URL: ${{ vars.STAGING_URL }}
+        run: |
+          if [ -z "$HOST" ] || [ -z "$USER" ] || [ -z "$SSH_KEY" ] || [ -z "$DEPLOY_PATH" ] || [ -z "$STAGING_URL" ]; then
+            echo "::notice::Skipping staging deployment: STAGING_HOST / SSH secrets or STAGING_URL variable are not configured yet."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout repository for smoke_test.py
+        if: steps.config.outputs.ready == 'true'
         uses: actions/checkout@v4
 
       - name: Deploy SHA ${{ needs.build-and-push.outputs.image_tag }} to Staging
+        if: steps.config.outputs.ready == 'true'
         env:
           SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
           HOST: ${{ secrets.STAGING_HOST }}
@@ -90,7 +111,7 @@ jobs:
           DEPLOY_PATH: ${{ secrets.STAGING_DEPLOY_PATH }}
           GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN || secrets.GITHUB_TOKEN }}
           IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
-          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_OWNER: ${{ needs.build-and-push.outputs.owner }}
         run: |
           set -euo pipefail
           install -m 600 <(printf '%s\n' "$SSH_KEY") /tmp/staging_key
@@ -107,16 +128,17 @@ jobs:
 
       - name: Run post-deploy smoke test against Staging
         id: smoke
+        if: steps.config.outputs.ready == 'true'
         run: python3 scripts/smoke_test.py --base-url "${{ vars.STAGING_URL }}" --timeout 60
 
       - name: Roll back Staging to previous verified SHA on smoke failure
-        if: failure()
+        if: failure() && steps.config.outputs.ready == 'true'
         env:
           SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
           HOST: ${{ secrets.STAGING_HOST }}
           USER: ${{ secrets.STAGING_USER }}
           DEPLOY_PATH: ${{ secrets.STAGING_DEPLOY_PATH }}
-          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_OWNER: ${{ needs.build-and-push.outputs.owner }}
         run: |
           set -euo pipefail
           install -m 600 <(printf '%s\n' "$SSH_KEY") /tmp/staging_key
@@ -139,10 +161,28 @@ jobs:
       name: production
       url: ${{ vars.PRODUCTION_URL }}
     steps:
+      - name: Check Production deployment configuration
+        id: config
+        env:
+          SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
+          HOST: ${{ secrets.PRODUCTION_HOST }}
+          USER: ${{ secrets.PRODUCTION_USER }}
+          DEPLOY_PATH: ${{ secrets.PRODUCTION_DEPLOY_PATH }}
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          if [ -z "$HOST" ] || [ -z "$USER" ] || [ -z "$SSH_KEY" ] || [ -z "$DEPLOY_PATH" ] || [ -z "$PRODUCTION_URL" ]; then
+            echo "::notice::Skipping production deployment: PRODUCTION_HOST / SSH secrets or PRODUCTION_URL variable are not configured yet."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout repository for smoke_test.py
+        if: steps.config.outputs.ready == 'true'
         uses: actions/checkout@v4
 
       - name: Promote verified SHA ${{ needs.build-and-push.outputs.image_tag }} to Production
+        if: steps.config.outputs.ready == 'true'
         env:
           SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
           HOST: ${{ secrets.PRODUCTION_HOST }}
@@ -150,7 +190,7 @@ jobs:
           DEPLOY_PATH: ${{ secrets.PRODUCTION_DEPLOY_PATH }}
           GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN || secrets.GITHUB_TOKEN }}
           IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
-          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_OWNER: ${{ needs.build-and-push.outputs.owner }}
         run: |
           set -euo pipefail
           install -m 600 <(printf '%s\n' "$SSH_KEY") /tmp/prod_key
@@ -166,16 +206,17 @@ jobs:
           "
 
       - name: Run post-deploy smoke test against Production
+        if: steps.config.outputs.ready == 'true'
         run: python3 scripts/smoke_test.py --base-url "${{ vars.PRODUCTION_URL }}" --timeout 60
 
       - name: Automatic Production rollback on smoke-test failure
-        if: failure()
+        if: failure() && steps.config.outputs.ready == 'true'
         env:
           SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
           HOST: ${{ secrets.PRODUCTION_HOST }}
           USER: ${{ secrets.PRODUCTION_USER }}
           DEPLOY_PATH: ${{ secrets.PRODUCTION_DEPLOY_PATH }}
-          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_OWNER: ${{ needs.build-and-push.outputs.owner }}
         run: |
           set -euo pipefail
           install -m 600 <(printf '%s\n' "$SSH_KEY") /tmp/prod_key

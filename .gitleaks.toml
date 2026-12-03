@@ -1,0 +1,17 @@
+title = "TripMate AI Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allowlist template env files and deterministic test/eval placeholder keys"
+paths = [
+  '''^\.env\.example$''',
+  '''^tests/''',
+  '''^evals/''',
+  '''^scripts/(run_evals|load_test|smoke_test)\.py$''',
+]
+regexTarget = "match"
+regexes = [
+  '''(?:test-key|eval-key|dummy|changeme|x{32}|a{40})''',
+]
