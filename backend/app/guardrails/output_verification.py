@@ -10,6 +10,7 @@ from typing import TypeVar
 from pydantic import BaseModel, ValidationError
 
 from app.core.decimal_utils import ceil_div, quantize_inr
+from app.guardrails.input_guardrails import TokenBudgetExceededError
 from app.schemas.agents import (
     FinalProseOutput,
     HotelSelectionOutput,
@@ -97,6 +98,9 @@ def parse_with_schema_retry(
             validated = schema_cls.model_validate(parsed_obj)
             return validated, violations
         except (json.JSONDecodeError, ValidationError, TimeoutError, RuntimeError) as exc:
+            if isinstance(exc, TokenBudgetExceededError):
+                violations.append(f"token_budget_exceeded:attempt_{attempt + 1}")
+                break
             kind = (
                 "schema_or_json_error"
                 if isinstance(exc, (json.JSONDecodeError, ValidationError))

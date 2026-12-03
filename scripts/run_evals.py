@@ -1,14 +1,15 @@
-"""Run all 18 TripMate AI evaluation scenarios in fake mode and write docs/EVALUATION_RESULTS.md."""
+"""Run all 18 TripMate AI evaluation scenarios and write docs/EVALUATION_RESULTS.md."""
 
 from __future__ import annotations
 
 import argparse
+import math
 import statistics
 import sys
 import tempfile
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 import yaml  # type: ignore[import-untyped]
@@ -182,7 +183,20 @@ def _verify_budget_consistency(plan: dict[str, Any], catalog: TripCatalog) -> bo
     )
 
 
-def run_all_scenarios(scenarios_path: Path, report_path: Path) -> int:
+def _compute_p95(values: list[int]) -> int:
+    if not values:
+        return 0
+    ordered = sorted(values)
+    index = max(0, min(len(ordered) - 1, math.ceil(0.95 * len(ordered)) - 1))
+    return ordered[index]
+
+
+def run_all_scenarios(
+    scenarios_path: Path,
+    report_path: Path,
+    *,
+    provider: Literal["fake", "gemini", "groq", "ollama"] = "fake",
+) -> int:
     raw = yaml.safe_load(scenarios_path.read_text(encoding="utf-8"))
     scenarios: list[dict[str, Any]] = list(raw["scenarios"])
     catalog = load_and_validate_catalog(ROOT_DIR / "data")
@@ -196,11 +210,24 @@ def run_all_scenarios(scenarios_path: Path, report_path: Path) -> int:
     isolation_checked = 0
     isolation_passed = 0
     max_revisions_seen = 0
+    schema_retry_scenarios = 0
+    fallback_scenarios = 0
+    grounding_violation_count = 0
+    total_prompt_tokens = 0
+    total_completion_tokens = 0
+    total_tokens = 0
 
     with tempfile.TemporaryDirectory(prefix="tripmate_evals_") as tmp_dir:
         db_path = Path(tmp_dir) / "evals.db"
         _prepare_migrated_db(db_path)
-        settings = Settings(db_path=str(db_path), llm_provider="fake", rate_limit_requests=500)
+        env_settings = Settings()
+        settings = env_settings.model_copy(
+            update={
+                "db_path": str(db_path),
+                "llm_provider": provider,
+                "rate_limit_requests": 500,
+            }
+        )
         app = create_app(settings)
 
         with TestClient(app) as client_a, TestClient(app) as client_b:
@@ -291,6 +318,31 @@ def run_all_scenarios(scenarios_path: Path, report_path: Path) -> int:
                 all_violations = [
                     v for evt in job_data["events"] for v in evt.get("guardrail_violations", [])
                 ]
+                has_schema_retry = revisions > 0 or any(
+                    v.startswith(("schema_or_json_error:", "llm_call_error:"))
+                    for v in all_violations
+                )
+                if has_schema_retry:
+                    schema_retry_scenarios += 1
+
+                has_fallback = any(
+                    evt.get("step_status") == "fallback_recovered" for evt in job_data["events"]
+                ) or any(
+                    "fallback" in v or v.startswith("token_budget_exceeded:")
+                    for v in all_violations
+                )
+                if has_fallback:
+                    fallback_scenarios += 1
+
+                grounding_violation_count += sum(
+                    1 for v in all_violations if v.startswith("grounding_violation:")
+                )
+
+                token_usage = job_data.get("progress_metadata", {}).get("token_usage", {})
+                if isinstance(token_usage, dict):
+                    total_prompt_tokens += int(token_usage.get("prompt_tokens", 0) or 0)
+                    total_completion_tokens += int(token_usage.get("completion_tokens", 0) or 0)
+                    total_tokens += int(token_usage.get("total_tokens", 0) or 0)
 
                 is_grounded = _verify_grounding(plan, catalog)
                 if is_grounded:
@@ -318,7 +370,12 @@ def run_all_scenarios(scenarios_path: Path, report_path: Path) -> int:
                                 if slot["attraction_record_id"] == forbid["attraction_record_id"]:
                                     extra_ok = False
                 substr = sc.get("expect_violation_substring")
-                if isinstance(substr, str) and not any(substr in v for v in all_violations):
+                fault_injected = fake_scenario in {"hallucinated_place_id", "hallucinated_price"}
+                if (
+                    isinstance(substr, str)
+                    and (provider == "fake" or not fault_injected)
+                    and not any(substr in v for v in all_violations)
+                ):
                     extra_ok = False
                 quality_failures = _verify_sprint1_quality(plan, catalog, req)
                 if quality_failures:
@@ -353,18 +410,29 @@ def run_all_scenarios(scenarios_path: Path, report_path: Path) -> int:
     grounded_rate = (grounded_count / completed_count * 100.0) if completed_count else 0.0
     budget_rate = (budget_consistent_count / completed_count * 100.0) if completed_count else 0.0
     isolation_rate = (isolation_passed / isolation_checked * 100.0) if isolation_checked else 0.0
+    schema_retry_rate = (
+        (schema_retry_scenarios / completed_count * 100.0) if completed_count else 0.0
+    )
+    fallback_rate = (fallback_scenarios / completed_count * 100.0) if completed_count else 0.0
     median_latency = int(statistics.median(latencies_ms)) if latencies_ms else 0
+    p95_latency = _compute_p95(latencies_ms)
+    mode_note = (
+        "offline in `LLM_PROVIDER=fake` (zero API keys)"
+        if provider == "fake"
+        else f"against `LLM_PROVIDER={provider}`"
+    )
 
     lines = [
         "# TripMate AI — 18-Scenario Evaluation Results",
         "",
-        "> Executed offline in `LLM_PROVIDER=fake` (zero API keys) against the real FastAPI "
+        f"> Executed {mode_note} against the real FastAPI "
         "+ Alembic SQLite + LangGraph `SqliteSaver` pipeline.",
         "",
         "## Summary Metrics",
         "",
         "| Metric | Measured Result | Target |",
         "|---|---|---|",
+        f"| Provider | `{provider}` | `fake` in CI / live nightly |",
         (
             f"| Scenarios Passed | {passed_count}/{len(scenarios)} "
             f"({extraction_rate:.1f}%) | 100.0% |"
@@ -383,7 +451,25 @@ def run_all_scenarios(scenarios_path: Path, report_path: Path) -> int:
             f"({isolation_passed}/{isolation_checked}) | 100.0% |"
         ),
         f"| Max Itinerary Revisions Observed | {max_revisions_seen} | <= 2 |",
+        (
+            f"| Schema Retry Rate (`schema_retry_rate`) | {schema_retry_rate:.1f}% "
+            f"({schema_retry_scenarios}/{completed_count}) | Monitored |"
+        ),
+        (
+            f"| Deterministic Fallback Rate (`fallback_rate`) | {fallback_rate:.1f}% "
+            f"({fallback_scenarios}/{completed_count}) | Monitored |"
+        ),
+        (
+            f"| Grounding Violations Caught (`grounding_violation_count`) | "
+            f"{grounding_violation_count} | Guarded |"
+        ),
+        (
+            f"| Token Usage (`token_usage`) | "
+            f"{total_tokens} total ({total_prompt_tokens} prompt / "
+            f"{total_completion_tokens} completion) | <= 16,000/job |"
+        ),
         f"| Median End-to-End Agent Latency | {median_latency} ms | — |",
+        f"| P95 End-to-End Agent Latency (`p95_latency_ms`) | {p95_latency} ms | Monitored |",
         "",
         "## Per-Scenario Results",
         "",
@@ -402,22 +488,36 @@ def run_all_scenarios(scenarios_path: Path, report_path: Path) -> int:
 
     report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(
-        f"Eval Summary: passed={passed_count}/{len(scenarios)} "
+        f"Eval Summary (provider={provider}): passed={passed_count}/{len(scenarios)} "
         f"grounded={grounded_rate:.1f}% budget={budget_rate:.1f}% "
-        f"isolation={isolation_rate:.1f}% max_revisions={max_revisions_seen} "
-        f"median_latency_ms={median_latency}"
+        f"isolation={isolation_rate:.1f}% schema_retry_rate={schema_retry_rate:.1f}% "
+        f"fallback_rate={fallback_rate:.1f}% grounding_violations={grounding_violation_count} "
+        f"tokens={total_tokens} max_revisions={max_revisions_seen} "
+        f"median_latency_ms={median_latency} p95_latency_ms={p95_latency}"
     )
     return 0 if passed_count == len(scenarios) and max_revisions_seen <= 2 else 1
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run 18-scenario TripMate AI evaluation suite")
-    parser.add_argument("--mode", default="fake", choices=["fake"])
+    parser.add_argument(
+        "--provider",
+        default="fake",
+        choices=["fake", "gemini", "groq", "ollama"],
+        help="LLM provider to evaluate (defaults to fake in CI).",
+    )
+    parser.add_argument(
+        "--mode",
+        default=None,
+        choices=["fake", "gemini", "groq", "ollama"],
+        help="Alias for --provider (kept for backward compatibility).",
+    )
     args = parser.parse_args()
-    _ = args.mode
+    chosen_provider: Literal["fake", "gemini", "groq", "ollama"] = args.mode or args.provider
     return run_all_scenarios(
         ROOT_DIR / "evals" / "scenarios.yaml",
         ROOT_DIR / "docs" / "EVALUATION_RESULTS.md",
+        provider=chosen_provider,
     )
 
 

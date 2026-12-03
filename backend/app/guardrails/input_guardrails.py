@@ -43,6 +43,14 @@ class InputGuardrailError(ValueError):
         super().__init__(message)
 
 
+class TokenBudgetExceededError(RuntimeError):
+    """Raised when a job exceeds MAX_TOKENS_PER_JOB, triggering deterministic fallback."""
+
+    def __init__(self, message: str) -> None:
+        self.code = "token_budget_exceeded"
+        super().__init__(message)
+
+
 @dataclass(frozen=True)
 class InputGuardrailResult:
     """Sanitized untrusted user text and detected injection telemetry."""

@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     ollama_base_url: str = "http://localhost:11434"
     max_llm_calls_per_job: int = 12
+    max_tokens_per_job: int = 16_000
+    llm_request_timeout_seconds: float = 15.0
     max_agent_retries: int = 1
     max_itinerary_revisions: int = 2
 

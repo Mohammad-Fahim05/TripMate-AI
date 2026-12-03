@@ -101,3 +101,27 @@ Or using the deploy host's `.previous_image_tag` pointer:
 ```bash
 IMAGE_TAG="$(cat .previous_image_tag)" docker compose up -d && python3 scripts/smoke_test.py --base-url http://localhost:3000
 ```
+
+---
+
+## 6. Real-LLM Evaluation, Token Budgets & Data Freshness
+
+### Per-Job Token & Latency Caps
+- `MAX_TOKENS_PER_JOB=16000` bounds combined prompt + completion tokens per planning job across all 4 LangGraph agents (`JobTokenBudget` in `backend/app/agents/llm_provider.py`). Exceeding the cap raises `TokenBudgetExceededError` and fails over deterministically without hanging or crashing the job.
+- `LLM_REQUEST_TIMEOUT_SECONDS=15.0` enforces a strict upstream HTTP timeout on `gemini`, `groq`, and `ollama` calls before deterministic fallback.
+
+### Running Evaluations (`fake`, `gemini`, `groq`, `ollama`)
+```bash
+# Default CI mode (zero API keys)
+python scripts/run_evals.py --provider fake
+
+# Optional live provider validation (nightly / manual)
+LLM_API_KEY=<key> LLM_MODEL=gemini-2.0-flash python scripts/run_evals.py --provider gemini
+LLM_API_KEY=<key> LLM_MODEL=llama-3.1-8b-instant python scripts/run_evals.py --provider groq
+OLLAMA_BASE_URL=http://localhost:11434 LLM_MODEL=llama3.1:8b python scripts/run_evals.py --provider ollama
+```
+All runs record `schema_retry_rate`, `fallback_rate`, `grounding_violation_count`, `token_usage`, and `p95_latency_ms` into `docs/EVALUATION_RESULTS.md`.
+
+### Catalog Freshness & Nginx Map CSP
+- Run `python scripts/validate_data.py --max-age-days 90` in CI/ops to warn whenever any `last_reviewed` date under `data/*.json` is older than 90 days.
+- `frontend/nginx.conf` explicitly allows `img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org;` so Leaflet maps load OSM tiles cleanly under production Content-Security-Policy headers.

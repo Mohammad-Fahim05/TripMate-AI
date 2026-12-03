@@ -154,7 +154,12 @@ def run_planning_job(
         job.status = "completed"
         job.progress_percent = 100
         job.current_step = "completed"
-        job.progress_metadata_json = json.dumps({"plan_id": plan_id})
+        job.progress_metadata_json = json.dumps(
+            {
+                "plan_id": plan_id,
+                "token_usage": llm_client.get_token_usage(),
+            }
+        )
         job.completed_at = now
         job.updated_at = now
         db.commit()

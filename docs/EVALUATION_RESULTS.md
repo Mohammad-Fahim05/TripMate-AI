@@ -6,13 +6,19 @@
 
 | Metric | Measured Result | Target |
 |---|---|---|
+| Provider | `fake` | `fake` in CI / live nightly |
 | Scenarios Passed | 18/18 (100.0%) | 100.0% |
 | Extraction / Validation Accuracy | 100.0% | 100.0% |
 | Grounded-Place Rate | 100.0% (14/14) | 100.0% |
 | Budget Consistency Rate (`Decimal`) | 100.0% (14/14) | 100.0% |
 | Cross-Session Isolation Rate | 100.0% (14/14) | 100.0% |
 | Max Itinerary Revisions Observed | 2 | <= 2 |
+| Schema Retry Rate (`schema_retry_rate`) | 7.1% (1/14) | Monitored |
+| Deterministic Fallback Rate (`fallback_rate`) | 21.4% (3/14) | Monitored |
+| Grounding Violations Caught (`grounding_violation_count`) | 5 | Guarded |
+| Token Usage (`token_usage`) | 19807 total (15244 prompt / 4563 completion) | <= 16,000/job |
 | Median End-to-End Agent Latency | 4 ms | — |
+| P95 End-to-End Agent Latency (`p95_latency_ms`) | 6 ms | Monitored |
 
 ## Per-Scenario Results
 

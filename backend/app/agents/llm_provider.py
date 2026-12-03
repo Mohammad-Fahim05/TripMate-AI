@@ -1,11 +1,13 @@
 """LLM provider interface, deterministic FakeLLM, and optional Gemini/Groq/Ollama adapters."""
 
 import json
+import threading
 from typing import Any, Literal, Protocol
 
 import httpx
 
 from app.core.config import Settings
+from app.guardrails.input_guardrails import TokenBudgetExceededError
 
 FakeScenario = Literal[
     "valid",
@@ -23,6 +25,57 @@ FakeScenario = Literal[
 ]
 
 
+def estimate_tokens(text: str) -> int:
+    """Deterministic ~4 chars/token estimator used offline or when provider usage is omitted."""
+    return max(1, (len(text) + 3) // 4) if text else 0
+
+
+class JobTokenBudget:
+    """Thread-safe per-job token tracker enforcing MAX_TOKENS_PER_JOB."""
+
+    def __init__(self, max_tokens: int = 16_000) -> None:
+        self.max_tokens = max_tokens
+        self.prompt_tokens = 0
+        self.completion_tokens = 0
+        self.total_tokens = 0
+        self.budget_exceeded = False
+        self._lock = threading.Lock()
+
+    def ensure_available(self, upcoming_prompt_tokens: int = 0) -> int:
+        """Raise TokenBudgetExceededError if budget is exhausted or upcoming prompt exceeds cap."""
+        with self._lock:
+            projected = self.total_tokens + max(0, upcoming_prompt_tokens)
+            if self.total_tokens >= self.max_tokens or (
+                upcoming_prompt_tokens > 0 and projected > self.max_tokens
+            ):
+                self.budget_exceeded = True
+                raise TokenBudgetExceededError(
+                    f"Exceeded per-job token budget of {self.max_tokens} tokens "
+                    f"(used={self.total_tokens}, upcoming={upcoming_prompt_tokens})."
+                )
+            return max(1, self.max_tokens - projected)
+
+    def record(self, prompt_tokens: int, completion_tokens: int) -> None:
+        """Record tokens consumed by one LLM call."""
+        with self._lock:
+            self.prompt_tokens += max(0, prompt_tokens)
+            self.completion_tokens += max(0, completion_tokens)
+            self.total_tokens = self.prompt_tokens + self.completion_tokens
+            if self.total_tokens > self.max_tokens:
+                self.budget_exceeded = True
+
+    def snapshot(self) -> dict[str, Any]:
+        """Return a JSON-serializable summary of per-job token consumption."""
+        with self._lock:
+            return {
+                "prompt_tokens": self.prompt_tokens,
+                "completion_tokens": self.completion_tokens,
+                "total_tokens": self.total_tokens,
+                "max_tokens": self.max_tokens,
+                "budget_exceeded": self.budget_exceeded,
+            }
+
+
 class LLMClient(Protocol):
     """Provider-agnostic interface for structured JSON generation."""
 
@@ -35,27 +88,60 @@ class LLMClient(Protocol):
         retry_feedback: str | None = None,
     ) -> str: ...
 
+    def get_token_usage(self) -> dict[str, Any]: ...
+
 
 class FakeLLM:
     """Zero-key deterministic LLM supporting valid output and guardrail fault scenarios."""
 
-    def __init__(self, scenario: FakeScenario = "valid") -> None:
+    def __init__(
+        self,
+        scenario: FakeScenario = "valid",
+        *,
+        max_tokens_per_job: int = 16_000,
+        token_budget: JobTokenBudget | None = None,
+    ) -> None:
         self.scenario = scenario
         self._attempt_counter: dict[str, int] = {}
+        self.token_budget = token_budget or JobTokenBudget(max_tokens=max_tokens_per_job)
+
+    def get_token_usage(self) -> dict[str, Any]:
+        """Return accumulated token metrics for the current job."""
+        return self.token_budget.snapshot()
 
     def generate_json(
         self,
         *,
         agent_name: str,
-        system_prompt: str,  # noqa: ARG002
+        system_prompt: str,
         user_data: dict[str, Any],
-        retry_feedback: str | None = None,  # noqa: ARG002
+        retry_feedback: str | None = None,
     ) -> str:
         attempt = self._attempt_counter.get(agent_name, 0) + 1
         self._attempt_counter[agent_name] = attempt
 
         if self.scenario == "timeout":
             raise TimeoutError(f"FakeLLM simulated timeout for {agent_name}")
+
+        serialized_prompt = system_prompt + json.dumps(user_data, ensure_ascii=False)
+        if retry_feedback:
+            serialized_prompt += retry_feedback
+        prompt_tokens = estimate_tokens(serialized_prompt)
+        self.token_budget.ensure_available(prompt_tokens)
+
+        output_json = self._produce_output(
+            agent_name=agent_name, attempt=attempt, user_data=user_data
+        )
+        self.token_budget.record(prompt_tokens, estimate_tokens(output_json))
+        return output_json
+
+    def _produce_output(
+        self,
+        *,
+        agent_name: str,
+        attempt: int,
+        user_data: dict[str, Any],
+    ) -> str:
 
         if self.scenario == "malformed_json":
             return "{broken-json-output"
@@ -327,11 +413,53 @@ class OpenAICompatibleJSONClient:
         model: str,
         api_key: str,
         ollama_base_url: str,
+        timeout_seconds: float = 15.0,
+        max_tokens_per_job: int = 16_000,
+        token_budget: JobTokenBudget | None = None,
+        http_client: httpx.Client | None = None,
     ) -> None:
         self.provider = provider
         self.model = model
         self.api_key = api_key
         self.ollama_base_url = ollama_base_url.rstrip("/")
+        self.timeout_seconds = timeout_seconds
+        self.token_budget = token_budget or JobTokenBudget(max_tokens=max_tokens_per_job)
+        self._http_client = http_client
+
+    def get_token_usage(self) -> dict[str, Any]:
+        """Return accumulated token metrics for the current job."""
+        return self.token_budget.snapshot()
+
+    def _post_json(
+        self,
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        params: dict[str, str] | None = None,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        try:
+            if self._http_client is not None:
+                resp = self._http_client.post(
+                    url,
+                    headers=headers,
+                    params=params,
+                    json=payload,
+                    timeout=self.timeout_seconds,
+                )
+                resp.raise_for_status()
+                return dict(resp.json())
+
+            with httpx.Client(timeout=self.timeout_seconds) as client:
+                resp = client.post(url, headers=headers, params=params, json=payload)
+                resp.raise_for_status()
+                return dict(resp.json())
+        except httpx.TimeoutException as exc:
+            raise TimeoutError(
+                f"LLM provider '{self.provider}' timed out after {self.timeout_seconds}s"
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise RuntimeError(f"LLM provider HTTP error ({self.provider}): {exc}") from exc
 
     def generate_json(
         self,
@@ -341,72 +469,93 @@ class OpenAICompatibleJSONClient:
         user_data: dict[str, Any],
         retry_feedback: str | None = None,
     ) -> str:
+        if self.provider in {"groq", "gemini"} and not self.api_key:
+            raise RuntimeError(f"LLM_API_KEY is required when LLM_PROVIDER={self.provider}")
+
         user_content = json.dumps(user_data, ensure_ascii=False)
         if retry_feedback:
             user_content = f"{user_content}\n\nVALIDATION FEEDBACK:\n{retry_feedback}"
 
+        est_prompt = estimate_tokens(system_prompt + user_content)
+        remaining = self.token_budget.ensure_available(est_prompt)
+        max_completion_tokens = min(2048, remaining)
+
         if self.provider == "ollama":
             model = self.model or "llama3.1:8b"
-            with httpx.Client(timeout=20.0) as client:
-                resp = client.post(
-                    f"{self.ollama_base_url}/api/chat",
-                    json={
-                        "model": model,
-                        "format": "json",
-                        "stream": False,
-                        "messages": [
-                            {"role": "system", "content": system_prompt},
-                            {"role": "user", "content": user_content},
-                        ],
-                    },
-                )
-                resp.raise_for_status()
-                return str(resp.json()["message"]["content"])
-
-        if self.provider == "groq":
-            if not self.api_key:
-                raise RuntimeError("LLM_API_KEY is required when LLM_PROVIDER=groq")
-            model = self.model or "llama-3.1-8b-instant"
-            with httpx.Client(timeout=20.0) as client:
-                resp = client.post(
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {self.api_key}"},
-                    json={
-                        "model": model,
-                        "response_format": {"type": "json_object"},
-                        "messages": [
-                            {"role": "system", "content": system_prompt},
-                            {"role": "user", "content": user_content},
-                        ],
-                    },
-                )
-                resp.raise_for_status()
-                return str(resp.json()["choices"][0]["message"]["content"])
-
-        if not self.api_key:
-            raise RuntimeError("LLM_API_KEY is required when LLM_PROVIDER=gemini")
-        model = self.model or "gemini-2.0-flash"
-        with httpx.Client(timeout=20.0) as client:
-            resp = client.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                params={"key": self.api_key},
-                json={
-                    "systemInstruction": {"parts": [{"text": system_prompt}]},
-                    "contents": [{"role": "user", "parts": [{"text": user_content}]}],
-                    "generationConfig": {"responseMimeType": "application/json"},
+            body = self._post_json(
+                f"{self.ollama_base_url}/api/chat",
+                payload={
+                    "model": model,
+                    "format": "json",
+                    "stream": False,
+                    "options": {"num_predict": max_completion_tokens},
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_content},
+                    ],
                 },
             )
-            resp.raise_for_status()
-            return str(resp.json()["candidates"][0]["content"]["parts"][0]["text"])
+            content = str(body["message"]["content"])
+            p_tok = int(body.get("prompt_eval_count") or est_prompt)
+            c_tok = int(body.get("eval_count") or estimate_tokens(content))
+            self.token_budget.record(p_tok, c_tok)
+            return content
+
+        if self.provider == "groq":
+            model = self.model or "llama-3.1-8b-instant"
+            body = self._post_json(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                payload={
+                    "model": model,
+                    "max_tokens": max_completion_tokens,
+                    "response_format": {"type": "json_object"},
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_content},
+                    ],
+                },
+            )
+            content = str(body["choices"][0]["message"]["content"])
+            usage = body.get("usage", {})
+            p_tok = int(usage.get("prompt_tokens") or est_prompt)
+            c_tok = int(usage.get("completion_tokens") or estimate_tokens(content))
+            self.token_budget.record(p_tok, c_tok)
+            return content
+
+        model = self.model or "gemini-2.0-flash"
+        body = self._post_json(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            params={"key": self.api_key},
+            payload={
+                "systemInstruction": {"parts": [{"text": system_prompt}]},
+                "contents": [{"role": "user", "parts": [{"text": user_content}]}],
+                "generationConfig": {
+                    "responseMimeType": "application/json",
+                    "maxOutputTokens": max_completion_tokens,
+                },
+            },
+        )
+        content = str(body["candidates"][0]["content"]["parts"][0]["text"])
+        meta = body.get("usageMetadata", {})
+        p_tok = int(meta.get("promptTokenCount") or est_prompt)
+        c_tok = int(meta.get("candidatesTokenCount") or estimate_tokens(content))
+        self.token_budget.record(p_tok, c_tok)
+        return content
 
 
 def build_llm_client(settings: Settings, *, fake_scenario: FakeScenario = "valid") -> LLMClient:
     """Instantiate configured LLM client (defaults to zero-key FakeLLM)."""
     if settings.llm_provider == "fake":
-        return FakeLLM(scenario=fake_scenario)
+        return FakeLLM(
+            scenario=fake_scenario,
+            max_tokens_per_job=settings.max_tokens_per_job,
+        )
     return OpenAICompatibleJSONClient(
         provider=settings.llm_provider,
         model=settings.llm_model,
         api_key=settings.llm_api_key,
         ollama_base_url=settings.ollama_base_url,
+        timeout_seconds=settings.llm_request_timeout_seconds,
+        max_tokens_per_job=settings.max_tokens_per_job,
     )

@@ -6,13 +6,13 @@
 
 ## Key Capabilities
 - **Four-Agent LangGraph Pipeline (`session_id = thread_id`):**
-  1. **Transport Agent** (`LocalTransportProvider` offline catalog + optional `RailRadarAdapter` fallback).
+  1. **Transport Agent** (distance-banded routing policy + `LocalTransportProvider` offline catalog + optional `RailRadarAdapter` fallback, excluding >800 km bus/cab unless forced).
   2. **Hotel Agent** (tier-matched hotels/hostels/guest houses from offline catalog).
-  3. **Itinerary Agent** (day-by-day schedule respecting weekday closures and hours, max 2 revisions).
+  3. **Itinerary Agent** (conflict-free schedule with zero duplicate attractions across days, non-attraction pacing blocks, weekday closures, max 2 revisions).
   4. **Final Response Agent** (user summary with placeholder checks so no unverified prices leak).
-- **Deterministic Financial Precision:** All monetary arithmetic (fares, rooms × nights, daily food, local transit, attraction entry fees, contingency) is executed server-side using Python `decimal.Decimal` (`ROUND_HALF_UP`). LLM outputs can only emit `record_id` references — never prices.
-- **Explicit Data Provenance:** Every transport leg, hotel stay, attraction slot, and summary carries an explicit `LIVE | ESTIMATE | DEMO` badge.
-- **Zero-Key Quickstart (`LLM_PROVIDER=fake`):** Works cleanly offline with zero external API keys, optional Gemini/Groq/Ollama adapters, cookie sessions + CSRF double-submit tokens, cross-session ownership isolation, Leaflet route maps, and Recharts INR breakdowns.
+- **Deterministic Financial Precision & Honest Ranges:** Per-city × per-tier (`budget`, `midrange`, `comfort`) daily rates in `data/cost_assumptions.json` (`v2026.12.2`) drive Python `decimal.Decimal` arithmetic (`ROUND_HALF_UP`) with `min_estimate_inr` / `max_estimate_inr` uncertainty bands and one-click `Fit My Budget` cost-saving levers.
+- **Explicit Data Provenance & Consumer UI:** Every transport leg, hotel stay, attraction slot, and summary carries a single `LIVE | ESTIMATE | DEMO` badge with tooltip, Indian `₹` grouping (`Intl.NumberFormat('en-IN')`), `"Free"` labels (plus `foreign_fee_inr` sub-labels), human progress steps, and a collapsed `"Technical & Guardrail Details"` audit drawer.
+- **Zero-Key Quickstart & Bounded Budgets (`LLM_PROVIDER=fake`):** Works offline with zero external API keys, optional Gemini/Groq/Ollama adapters bounded by `MAX_TOKENS_PER_JOB` and `LLM_REQUEST_TIMEOUT_SECONDS`, cookie sessions + CSRF double-submit tokens, cross-session ownership isolation, Leaflet maps, and Recharts breakdowns.
 
 ---
 
@@ -88,16 +88,17 @@ Visit **http://localhost:5173** (Vite proxies `/api/*` to `http://127.0.0.1:8000
 ## Quality, Evaluation & E2E Commands
 
 ```bash
-# Offline catalog verification
-python scripts/validate_data.py
+# Offline catalog verification + 90-day data freshness check
+python scripts/validate_data.py --max-age-days 90
 
 # Backend lint, typecheck, tests & coverage (80% gate; currently 95%)
 ruff check --config backend/pyproject.toml backend tests scripts
 mypy --config-file backend/pyproject.toml backend/app
 pytest -c backend/pyproject.toml --cov=app --cov-fail-under=80 --cov-report=term-missing -v
 
-# 18-scenario deterministic evaluation suite -> docs/EVALUATION_RESULTS.md
-python scripts/run_evals.py --mode fake
+# 18-scenario evaluation suite -> docs/EVALUATION_RESULTS.md
+# Supports --provider fake (default CI) | gemini | groq | ollama
+python scripts/run_evals.py --provider fake
 
 # Frontend lint, typecheck, Vitest unit tests, production bundle & Playwright E2E
 cd frontend
@@ -137,6 +138,8 @@ npm run test:e2e
 | `LLM_API_KEY` | `""` | API key for `gemini` or `groq` (never commit) |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Local Ollama endpoint when `LLM_PROVIDER=ollama` |
 | `MAX_LLM_CALLS_PER_JOB` | `12` | Hard per-job LLM call cap |
+| `MAX_TOKENS_PER_JOB` | `16000` | Per-job prompt + completion token budget (triggers deterministic fallback if exceeded) |
+| `LLM_REQUEST_TIMEOUT_SECONDS` | `15.0` | Upstream timeout for real Gemini/Groq/Ollama requests before fallback |
 | `MAX_AGENT_RETRIES` | `1` | Schema/guardrail retry cap per agent node |
 | `MAX_ITINERARY_REVISIONS` | `2` | Bounded Itinerary Agent revision loop cap |
 | `RAILRADAR_ENABLED` | `false` | Enables optional `RailRadarAdapter` (auto-falls back to offline data) |
