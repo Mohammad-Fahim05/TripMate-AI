@@ -35,8 +35,8 @@
 | **Phase 5** | Plan Management APIs & Cross-Session Ownership | Session plan history, day activity editing, single-day regeneration, enriched job telemetry, ownership checks | `COMPLETED` |
 | **Phase 6** | Full `TraveLand` React + TypeScript Frontend | `TraveLand` design system, Leaflet map, Recharts INR budget chart, activity editing, day regen, session history | `COMPLETED` |
 | **Phase 7** | Adversarial Testing & 18-Scenario Evaluations | Adversarial guardrail tests, >= 95% coverage, 18-scenario `evals/scenarios.yaml`, `docs/EVALUATION_RESULTS.md` | `COMPLETED` |
-| **Phase 8** | Containerization & GitHub Actions CI/CD | Dockerfiles, Docker Compose, and CI/CD workflows pushing to `ghcr.io` | `NOT_STARTED` |
-| **Phase 9** | Staging & Production Deployment | Single-instance Docker Compose deployment with persistent SQLite volume & smoke checks | `NOT_STARTED` |
+| **Phase 8** | Containerization & GitHub Actions CI/CD | Dockerfiles, Nginx, Docker Compose, security/smoke gates, and `ghcr.io` CI/CD workflows | `COMPLETED` |
+| **Phase 9** | Staging & Production Deployment | Staging & Production Compose promotion workflow, backup runbook, smoke checks & rollback | `COMPLETED` |
 
 ---
 

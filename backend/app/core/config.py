@@ -3,7 +3,22 @@
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_INSECURE_SECRET_KEYS = frozenset(
+    {
+        "",
+        "changeme",
+        "change-me",
+        "secret",
+        "dev-secret",
+        "insecure-dev-secret",
+        "tripmate-dev-secret",
+        "your-secret-key",
+        "replace-me",
+    }
+)
 
 
 class Settings(BaseSettings):
@@ -13,11 +28,19 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     app_name: str = "TripMate AI"
     app_version: str = "0.1.0"
-    environment: Literal["development", "staging", "production"] = "development"
+    environment: Literal["development", "staging", "production"] = Field(
+        default="development",
+        validation_alias=AliasChoices("APP_ENV", "ENVIRONMENT"),
+    )
+    secret_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("SECRET_KEY", "secret_key"),
+    )
     log_level: str = "INFO"
 
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
@@ -49,6 +72,23 @@ class Settings(BaseSettings):
     railradar_api_key: str = ""
     railradar_base_url: str = "https://api.railradar.example"
     railradar_timeout_seconds: float = 5.0
+
+    @model_validator(mode="after")
+    def validate_production_security(self) -> "Settings":
+        """Fail fast on startup if production runs without a strong SECRET_KEY."""
+        if self.environment == "production":
+            cleaned = self.secret_key.strip()
+            if not cleaned or cleaned.lower() in _INSECURE_SECRET_KEYS or len(cleaned) < 32:
+                raise ValueError(
+                    "SECRET_KEY must be set to a strong value (>= 32 characters) "
+                    "when APP_ENV=production."
+                )
+        return self
+
+    @property
+    def app_env(self) -> Literal["development", "staging", "production"]:
+        """Alias property returning the configured application environment."""
+        return self.environment
 
     @property
     def cors_origin_list(self) -> list[str]:

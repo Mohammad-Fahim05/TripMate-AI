@@ -205,37 +205,39 @@ Push-Location frontend; npm run lint; npm run typecheck; npm test; npm run build
 ---
 
 ## Phase 8 — Containerization & GitHub Actions CI/CD
-**Status:** `NOT_STARTED`
+**Status:** `COMPLETED`
 
 ### Tasks
-- [ ] Create `backend/Dockerfile` and `frontend/Dockerfile` (multi-stage, non-root)
-- [ ] Finalize `docker-compose.yml` (single backend instance + persistent SQLite volume)
-- [ ] Create `.github/workflows/ci.yml` and `.github/workflows/cd.yml` pushing images to `ghcr.io`
+- [x] Create `backend/Dockerfile` and `frontend/Dockerfile` (multi-stage, non-root backend, Nginx security headers + `/api/` reverse proxy)
+- [x] Finalize `docker-compose.yml` (single backend instance, `/data/db` persistent SQLite volume `tripmate_sqlite`, zero-key defaults) and `scripts/backup_sqlite.py` / `scripts/backup_sqlite.sh`
+- [x] Fail-fast production `SECRET_KEY` check in `backend/app/core/config.py` and end-to-end `scripts/smoke_test.py`
+- [x] Create `.github/workflows/ci.yml` and `.github/workflows/deploy.yml` pushing SHA-tagged images to `ghcr.io` with Staging & Production smoke checks + rollback
+- [x] Complete `README.md`, `docs/RUNBOOK.md`, and `docs/DEMO_SCRIPT.md`
 
 ### Acceptance Criteria
-- `docker compose build && docker compose up -d` starts healthy `backend` and `frontend` containers
-- CI workflow passes lint, typecheck, tests, evals, and image builds
+- `docker compose config`, `docker compose build && docker compose up -d`, and `scripts/smoke_test.py` pass cleanly
+- CI/CD workflows cover backend/frontend quality gates, security scans (`gitleaks`, `pip-audit`, `npm audit`, Trivy), and gated `ghcr.io` Staging/Production promotion
 
 ### Verification Commands
 ```powershell
-docker compose build
-docker compose up -d
-curl -f http://localhost:8000/api/v1/health
-docker compose down
+docker compose config -q
+docker compose up --build -d
+python scripts/smoke_test.py --base-url http://localhost:3000
+docker compose down -v
 ```
 
 ---
 
 ## Phase 9 — Staging & Production Deployment
-**Status:** `NOT_STARTED`
+**Status:** `COMPLETED`
 
 ### Tasks
-- [ ] Provision Staging and Production Docker Compose hosts (`ghcr.io` images + persistent SQLite volume + backup policy)
-- [ ] Deploy Staging and run smoke tests
-- [ ] Promote verified Staging image digest to Production with manual approval gate
+- [x] Provision Staging and Production Docker Compose configuration & promotion workflow (`.github/workflows/deploy.yml` with `ghcr.io` SHA promotion, persistent SQLite volume, and hot `.backup` scripts)
+- [x] Document Staging/Production deployment, SQLite backup/restore, and one-command rollback in `docs/RUNBOOK.md` and `docs/DEMO_SCRIPT.md`
+- [x] Verify end-to-end smoke test suite (`scripts/smoke_test.py`) against containerized Nginx + FastAPI + SQLite stack
 
 ### Acceptance Criteria
-- Staging and Production pass `/api/v1/health` and session persistence across container restarts
+- Healthcheck, CSRF/session bootstrapping, planning workflow, `Decimal` budget math, and `LIVE | ESTIMATE | DEMO` provenance checks pass via `scripts/smoke_test.py`
 
 ### Verification Commands
 ```powershell

@@ -1,0 +1,191 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Optional pre-built image SHA tag to deploy"
+        required: false
+        default: ""
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    name: Build & Push GHCR Images
+    runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve immutable image tag
+        id: meta
+        run: |
+          TAG="${{ inputs.image_tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="${{ github.sha }}"
+          fi
+          echo "image_tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/tripmate-ai-backend:${{ steps.meta.outputs.image_tag }}
+            ghcr.io/${{ github.repository_owner }}/tripmate-ai-backend:latest
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: frontend/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/tripmate-ai-frontend:${{ steps.meta.outputs.image_tag }}
+            ghcr.io/${{ github.repository_owner }}/tripmate-ai-frontend:latest
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+  deploy-staging:
+    name: Deploy to Staging & Run Smoke Tests
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    environment:
+      name: staging
+      url: ${{ vars.STAGING_URL }}
+    steps:
+      - name: Checkout repository for smoke_test.py
+        uses: actions/checkout@v4
+
+      - name: Deploy SHA ${{ needs.build-and-push.outputs.image_tag }} to Staging
+        env:
+          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          HOST: ${{ secrets.STAGING_HOST }}
+          USER: ${{ secrets.STAGING_USER }}
+          DEPLOY_PATH: ${{ secrets.STAGING_DEPLOY_PATH }}
+          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN || secrets.GITHUB_TOKEN }}
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          install -m 600 <(printf '%s\n' "$SSH_KEY") /tmp/staging_key
+          ssh -i /tmp/staging_key -o StrictHostKeyChecking=accept-new "${USER}@${HOST}" "
+            set -euo pipefail
+            cd '${DEPLOY_PATH}'
+            if [ -f .current_image_tag ]; then cp .current_image_tag .previous_image_tag; fi
+            docker exec tripmate-backend python /app/scripts/backup_sqlite.py --db-path /data/db/tripmate.db --backup-dir /data/backups 2>/dev/null || ./scripts/backup_sqlite.sh || true
+            echo '${GHCR_TOKEN}' | docker login ghcr.io -u '${REPO_OWNER}' --password-stdin
+            GITHUB_REPOSITORY_OWNER='${REPO_OWNER}' IMAGE_TAG='${IMAGE_TAG}' docker compose pull
+            GITHUB_REPOSITORY_OWNER='${REPO_OWNER}' IMAGE_TAG='${IMAGE_TAG}' docker compose up -d
+            echo '${IMAGE_TAG}' > .current_image_tag
+          "
+
+      - name: Run post-deploy smoke test against Staging
+        id: smoke
+        run: python3 scripts/smoke_test.py --base-url "${{ vars.STAGING_URL }}" --timeout 60
+
+      - name: Roll back Staging to previous verified SHA on smoke failure
+        if: failure()
+        env:
+          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          HOST: ${{ secrets.STAGING_HOST }}
+          USER: ${{ secrets.STAGING_USER }}
+          DEPLOY_PATH: ${{ secrets.STAGING_DEPLOY_PATH }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          install -m 600 <(printf '%s\n' "$SSH_KEY") /tmp/staging_key
+          ssh -i /tmp/staging_key -o StrictHostKeyChecking=accept-new "${USER}@${HOST}" "
+            set -euo pipefail
+            cd '${DEPLOY_PATH}'
+            if [ -f .previous_image_tag ]; then
+              PREV_TAG=\$(cat .previous_image_tag)
+              GITHUB_REPOSITORY_OWNER='${REPO_OWNER}' IMAGE_TAG=\"\${PREV_TAG}\" docker compose up -d
+              echo \"\${PREV_TAG}\" > .current_image_tag
+              echo \"Rolled back Staging to \${PREV_TAG}\"
+            fi
+          "
+
+  deploy-production:
+    name: Promote Verified SHA to Production (Manual Approval)
+    runs-on: ubuntu-latest
+    needs: [build-and-push, deploy-staging]
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    steps:
+      - name: Checkout repository for smoke_test.py
+        uses: actions/checkout@v4
+
+      - name: Promote verified SHA ${{ needs.build-and-push.outputs.image_tag }} to Production
+        env:
+          SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
+          HOST: ${{ secrets.PRODUCTION_HOST }}
+          USER: ${{ secrets.PRODUCTION_USER }}
+          DEPLOY_PATH: ${{ secrets.PRODUCTION_DEPLOY_PATH }}
+          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN || secrets.GITHUB_TOKEN }}
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          install -m 600 <(printf '%s\n' "$SSH_KEY") /tmp/prod_key
+          ssh -i /tmp/prod_key -o StrictHostKeyChecking=accept-new "${USER}@${HOST}" "
+            set -euo pipefail
+            cd '${DEPLOY_PATH}'
+            if [ -f .current_image_tag ]; then cp .current_image_tag .previous_image_tag; fi
+            ./scripts/backup_sqlite.sh || true
+            echo '${GHCR_TOKEN}' | docker login ghcr.io -u '${REPO_OWNER}' --password-stdin
+            GITHUB_REPOSITORY_OWNER='${REPO_OWNER}' IMAGE_TAG='${IMAGE_TAG}' docker compose pull
+            GITHUB_REPOSITORY_OWNER='${REPO_OWNER}' IMAGE_TAG='${IMAGE_TAG}' docker compose up -d
+            echo '${IMAGE_TAG}' > .current_image_tag
+          "
+
+      - name: Run post-deploy smoke test against Production
+        run: python3 scripts/smoke_test.py --base-url "${{ vars.PRODUCTION_URL }}" --timeout 60
+
+      - name: Automatic Production rollback on smoke-test failure
+        if: failure()
+        env:
+          SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
+          HOST: ${{ secrets.PRODUCTION_HOST }}
+          USER: ${{ secrets.PRODUCTION_USER }}
+          DEPLOY_PATH: ${{ secrets.PRODUCTION_DEPLOY_PATH }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          install -m 600 <(printf '%s\n' "$SSH_KEY") /tmp/prod_key
+          ssh -i /tmp/prod_key -o StrictHostKeyChecking=accept-new "${USER}@${HOST}" "
+            set -euo pipefail
+            cd '${DEPLOY_PATH}'
+            if [ -f .previous_image_tag ]; then
+              PREV_TAG=\$(cat .previous_image_tag)
+              GITHUB_REPOSITORY_OWNER='${REPO_OWNER}' IMAGE_TAG=\"\${PREV_TAG}\" docker compose up -d
+              echo \"\${PREV_TAG}\" > .current_image_tag
+              echo \"Rolled back Production to \${PREV_TAG}\"
+            fi
+          "

@@ -1,36 +1,64 @@
-# TripMate AI — Docker Compose Skeleton
-# Note: backend/Dockerfile and frontend/Dockerfile will be implemented in Phase 7.
-# Do not run `docker compose up` until Phase 7 containerization tasks are completed.
+# TripMate AI — Production-Like Docker Compose Configuration
+# Defaults to offline fake LLM mode (zero API keys required) with persistent SQLite volume.
 
 services:
   backend:
     build:
       context: .
       dockerfile: backend/Dockerfile
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-tripmate}/tripmate-ai-backend:${IMAGE_TAG:-latest}
     container_name: tripmate-backend
+    restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "${BACKEND_PORT:-8000}:8000"
     env_file:
-      - .env
+      - path: .env
+        required: false
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      SECRET_KEY: ${SECRET_KEY:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DB_PATH: /data/db/tripmate.db
+      DATA_DIR: /app/data
+      LLM_PROVIDER: ${LLM_PROVIDER:-fake}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://localhost:11434}
+      RAILRADAR_ENABLED: ${RAILRADAR_ENABLED:-false}
+      RAILRADAR_API_KEY: ${RAILRADAR_API_KEY:-}
+      RAILRADAR_BASE_URL: ${RAILRADAR_BASE_URL:-https://api.railradar.example}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001,http://localhost:5173}
     volumes:
-      - tripmate_sqlite:/app/storage
+      - tripmate_sqlite:/data/db
       - ./data:/app/data:ro
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
-      interval: 30s
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 15s
       timeout: 5s
-      retries: 3
+      retries: 5
+      start_period: 15s
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-tripmate}/tripmate-ai-frontend:${IMAGE_TAG:-latest}
     container_name: tripmate-frontend
+    restart: unless-stopped
     ports:
-      - "3000:80"
+      - "${FRONTEND_PORT:-3000}:80"
     depends_on:
       backend:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   tripmate_sqlite:
+    name: tripmate_sqlite

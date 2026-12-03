@@ -1,0 +1,35 @@
+# Version control & local environments
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+
+# Python virtualenvs, caches & build artifacts
+.venv
+venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+*.egg-info
+.coverage
+.coverage.*
+
+# Frontend dependencies, build & test artifacts
+frontend/node_modules
+frontend/dist
+frontend/.vite
+frontend/test-results
+frontend/playwright-report
+frontend/blob-report
+
+# Runtime SQLite & scratch storage
+storage
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+scripts/.cache
