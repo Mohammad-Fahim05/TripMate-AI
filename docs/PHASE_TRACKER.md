@@ -1,7 +1,7 @@
 # TripMate AI — Implementation Phase Tracker
 
 > **Synchronization Note:** Kept identical with [../PHASE_TRACKER.md](../PHASE_TRACKER.md).  
-> **Current Project State:** Phase 0 and Phase 1 **`COMPLETED`** and verified. Waiting for owner approval before starting **Phase 2**.
+> **Current Project State:** Phases 0, 1, and 2 **`COMPLETED`** and verified. Waiting for owner approval before starting **Phase 3**.
 
 ---
 
@@ -65,23 +65,24 @@ Push-Location frontend; npm test; npm run build; Pop-Location
 ---
 
 ## Phase 2 — Offline Data Layer & Decimal Budget Engine
-**Status:** `NOT_STARTED`
+**Status:** `COMPLETED`
 
 ### Tasks
-- [ ] Define Pydantic & JSON schemas for `cities`, `transport`, `hotels`, and `attractions` (`LIVE | ESTIMATE | DEMO` provenance)
-- [ ] Seed curated offline JSON datasets in INR (`Decimal` strings only) for the 8 Indian cities: Delhi, Jaipur, Agra, Manali, Rishikesh, Varanasi, Goa, Udaipur
-- [ ] Implement `CatalogService` to load, index, and validate `data/` with zero network calls during request handling
-- [ ] Implement `BudgetService` using Python `decimal.Decimal` (`ROUND_HALF_UP`, zero `float` arithmetic)
-- [ ] Add `scripts/validate_data.py` and unit tests for catalog validation & `Decimal` math
+- [x] Define Pydantic & JSON schemas for `cities`, `transport`, `hotels`, and `attractions` (`LIVE | ESTIMATE | DEMO` provenance)
+- [x] Seed curated offline JSON datasets in INR (`Decimal` strings only) for the 8 Indian cities: Delhi, Jaipur, Agra, Manali, Rishikesh, Varanasi, Goa, Udaipur (`scripts/build_data.py`, `data/`)
+- [x] Implement `CatalogService` to load, index, and validate `data/` with zero network calls during request handling
+- [x] Implement deterministic `TripProfile` request parser (`backend/app/services/request_parser.py`) without silently defaulting missing dates
+- [x] Implement `BudgetService` using Python `decimal.Decimal` (`ROUND_HALF_UP`, zero `float` arithmetic) with low-budget warning + `continue_anyway` flag
+- [x] Add `scripts/validate_data.py` and unit tests for catalog validation, `build_data.py`, `request_parser`, & `Decimal` math
 
 ### Acceptance Criteria
-- All `data/` JSON files pass schema validation with unique `record_id` values, `INR` currency, and `LIVE | ESTIMATE | DEMO` provenance
+- All `data/` JSON files pass schema validation with unique `record_id` values, coordinates inside India, `INR` currency, and `LIVE | ESTIMATE | DEMO` provenance
 - `BudgetService` enforces exact `Decimal` arithmetic and over-budget checks with zero floating-point drift
 
 ### Verification Commands
 ```powershell
 .\.venv\Scripts\python.exe scripts/validate_data.py
-.\.venv\Scripts\pytest.exe -c backend\pyproject.toml tests/unit/test_budget_service.py tests/unit/test_catalog_service.py -v
+.\.venv\Scripts\pytest.exe -c backend\pyproject.toml -v
 ```
 
 ---

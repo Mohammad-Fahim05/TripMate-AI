@@ -18,9 +18,7 @@ REQUEST_ID_HEADER = "X-Request-ID"
 class RequestIDMiddleware(BaseHTTPMiddleware):
     """Attach a correlation request_id to every request, log, and response."""
 
-    async def dispatch(
-        self, request: Request, call_next: RequestResponseEndpoint
-    ) -> Response:
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         incoming_id = request.headers.get(REQUEST_ID_HEADER, "").strip()
         request_id = incoming_id if incoming_id else str(uuid.uuid4())
 

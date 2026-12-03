@@ -29,7 +29,7 @@
 |---|---|---|---|
 | **Phase 0** | Repo, Tooling, Linting & Typechecking Setup | Initialize Git, Python/Node toolchains, `ruff`, `mypy`, `pytest`, `eslint`, `tsc`, `vitest` | `COMPLETED` |
 | **Phase 1** | FastAPI Health & React Skeleton + Observability | FastAPI `/api/v1/health`, structured logs, request IDs, global error handler, CORS + React skeleton calling health endpoint | `COMPLETED` |
-| **Phase 2** | Offline Data Layer & Decimal Budget Engine | Seed 8 Indian cities in INR (`LIVE \| ESTIMATE \| DEMO`), catalog validation, `Decimal` budget engine | `NOT_STARTED` |
+| **Phase 2** | Offline Data Layer & Decimal Budget Engine | Seed 8 Indian cities in INR (`LIVE \| ESTIMATE \| DEMO`), catalog validation, `Decimal` budget engine | `COMPLETED` |
 | **Phase 3** | SQLite Persistence & LangGraph Checkpointer | SQLAlchemy 2.x + Alembic migrations + LangGraph SQLite checkpointer (`session_id = thread_id`) | `NOT_STARTED` |
 | **Phase 4** | Four-Agent LangGraph Pipeline & Guardrails | Transport, Hotel, Itinerary, and Final Response agents (`fake` + optional providers) & guardrails | `NOT_STARTED` |
 | **Phase 5** | Trip Planning & Session API Endpoints | Expose `POST /api/v1/trips/plan`, `/sessions`, and `/destinations` endpoints | `NOT_STARTED` |

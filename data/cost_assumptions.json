@@ -1,0 +1,39 @@
+{
+  "version": "2026.12.0",
+  "currency": "INR",
+  "last_reviewed": "2026-12-03",
+  "provenance": "ESTIMATE",
+  "source_note": "Curated offline INR travel cost assumptions for Indian domestic trip budgeting; static estimates only, not live pricing.",
+  "occupancy": {
+    "max_guests_per_room": 2
+  },
+  "contingency_percent": "10.00",
+  "stay_tiers": {
+    "budget": {
+      "nightly_rate_inr": "1400.00",
+      "description": "Budget hostel or basic guesthouse room (per room per night)"
+    },
+    "midrange": {
+      "nightly_rate_inr": "3200.00",
+      "description": "3-star hotel or boutique guesthouse room (per room per night)"
+    },
+    "comfort": {
+      "nightly_rate_inr": "6500.00",
+      "description": "4-star hotel or heritage stay room (per room per night)"
+    }
+  },
+  "daily_costs_per_person": {
+    "budget": {
+      "food_per_day_inr": "550.00",
+      "local_transit_per_day_inr": "250.00"
+    },
+    "midrange": {
+      "food_per_day_inr": "1100.00",
+      "local_transit_per_day_inr": "500.00"
+    },
+    "comfort": {
+      "food_per_day_inr": "2000.00",
+      "local_transit_per_day_inr": "1000.00"
+    }
+  }
+}
