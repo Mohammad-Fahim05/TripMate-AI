@@ -1,0 +1,230 @@
+# TripMate AI — Implementation Phase Tracker
+
+> **Synchronization Note:** Kept identical with [../PHASE_TRACKER.md](../PHASE_TRACKER.md).  
+> **Current Project State:** Phase 0 and Phase 1 **`COMPLETED`** and verified. Waiting for owner approval before starting **Phase 2**.
+
+---
+
+## Status Legend
+- `NOT_STARTED` — Work has not begun.
+- `IN_PROGRESS` — Currently being implemented.
+- `COMPLETED` — All tasks implemented and every verification command has passed.
+- `BLOCKED` — Waiting on an unresolved prerequisite.
+
+---
+
+## Phase 0 — Repo, Tooling, Linting & Typechecking Setup
+**Status:** `COMPLETED`
+
+### Tasks
+- [x] Accept all 5 ADRs (`ADR-001` through `ADR-005`) in `docs/decisions/`
+- [x] Initialize Git repository (`main` branch) and `.gitignore` / `.env.example`
+- [x] Initialize Python `.venv` and `backend/pyproject.toml` (`fastapi`, `uvicorn`, `pydantic-settings`, `ruff`, `mypy`, `pytest`, `httpx`)
+- [x] Initialize React + strict TypeScript + Vite + Tailwind CSS + TanStack Query + ESLint + Vitest in `frontend/`
+- [x] Configure `ruff` (backend lint), `mypy --strict` (backend types), `eslint` (frontend lint), and `tsc --noEmit` (frontend strict types)
+
+### Acceptance Criteria
+- Git repository initialized cleanly with no secrets committed
+- Backend `ruff` and `mypy` pass with zero errors
+- Frontend `eslint`, `tsc --noEmit`, `vitest`, and `vite build` pass with zero errors
+
+### Verification Commands
+```powershell
+.\.venv\Scripts\ruff.exe check --config backend\pyproject.toml backend tests
+.\.venv\Scripts\mypy.exe --config-file backend\pyproject.toml backend\app tests
+Push-Location frontend; npm run lint; npm run typecheck; Pop-Location
+```
+
+---
+
+## Phase 1 — FastAPI Health Endpoint + React Skeleton & Observability
+**Status:** `COMPLETED`
+
+### Tasks
+- [x] Implement `Settings` configuration in `backend/app/core/config.py`
+- [x] Implement structured JSON logging with `request_id` context in `backend/app/core/logging.py`
+- [x] Implement `RequestIDMiddleware` (`X-Request-ID` generation/echo + access logging) in `backend/app/core/middleware.py`
+- [x] Implement global exception handlers (`HTTPException`, `RequestValidationError`, unhandled `Exception`) in `backend/app/core/errors.py`
+- [x] Configure `CORSMiddleware` exposing `X-Request-ID` and `GET /api/v1/health` in `backend/app/main.py` & `backend/app/api/health.py`
+- [x] Build React + TanStack Query skeleton (`HealthStatusCard`, `fetchHealth`, `useHealth`) calling `/api/v1/health`
+- [x] Write backend unit tests (`tests/unit/test_health_and_middleware.py`) and frontend Vitest tests (`frontend/src/App.test.tsx`)
+
+### Acceptance Criteria
+- `GET /api/v1/health` returns `200 OK` with runtime metadata (`offline_json`, `INR`, `fake`) and `X-Request-ID`
+- Structured JSON logs include `request_id`
+- Unhandled exceptions return structured `500` JSON with `request_id` and no traceback leakage
+- CORS allows configured origins and blocks unconfigured origins
+- React skeleton renders health status and error states cleanly
+
+### Verification Commands
+```powershell
+.\.venv\Scripts\pytest.exe -c backend\pyproject.toml -v
+Push-Location frontend; npm test; npm run build; Pop-Location
+```
+
+---
+
+## Phase 2 — Offline Data Layer & Decimal Budget Engine
+**Status:** `NOT_STARTED`
+
+### Tasks
+- [ ] Define Pydantic & JSON schemas for `cities`, `transport`, `hotels`, and `attractions` (`LIVE | ESTIMATE | DEMO` provenance)
+- [ ] Seed curated offline JSON datasets in INR (`Decimal` strings only) for the 8 Indian cities: Delhi, Jaipur, Agra, Manali, Rishikesh, Varanasi, Goa, Udaipur
+- [ ] Implement `CatalogService` to load, index, and validate `data/` with zero network calls during request handling
+- [ ] Implement `BudgetService` using Python `decimal.Decimal` (`ROUND_HALF_UP`, zero `float` arithmetic)
+- [ ] Add `scripts/validate_data.py` and unit tests for catalog validation & `Decimal` math
+
+### Acceptance Criteria
+- All `data/` JSON files pass schema validation with unique `record_id` values, `INR` currency, and `LIVE | ESTIMATE | DEMO` provenance
+- `BudgetService` enforces exact `Decimal` arithmetic and over-budget checks with zero floating-point drift
+
+### Verification Commands
+```powershell
+.\.venv\Scripts\python.exe scripts/validate_data.py
+.\.venv\Scripts\pytest.exe -c backend\pyproject.toml tests/unit/test_budget_service.py tests/unit/test_catalog_service.py -v
+```
+
+---
+
+## Phase 3 — SQLite Persistence & LangGraph Checkpointer
+**Status:** `NOT_STARTED`
+
+### Tasks
+- [ ] Implement SQLAlchemy 2.x + SQLite engine (`WAL` mode, `foreign_keys = ON`) and Alembic migrations (`sessions`, `trip_plans`, `agent_runs`)
+- [ ] Integrate LangGraph SQLite checkpointer where `session_id = thread_id`
+- [ ] Implement repository layer preserving exact `Decimal` precision
+- [ ] Add integration tests against ephemeral SQLite databases
+
+### Acceptance Criteria
+- Alembic migrations apply cleanly to a fresh SQLite DB
+- Sessions, plans, and LangGraph checkpoints round-trip cleanly using `session_id = thread_id`
+
+### Verification Commands
+```powershell
+.\.venv\Scripts\alembic.exe -c backend/alembic.ini upgrade head
+.\.venv\Scripts\pytest.exe -c backend\pyproject.toml tests/integration/test_sqlite_repository.py -v
+```
+
+---
+
+## Phase 4 — Four-Agent LangGraph Pipeline & Guardrails
+**Status:** `NOT_STARTED`
+
+### Tasks
+- [ ] Implement `LLMProvider` abstraction defaulting to `fake` (zero API keys) with optional `gemini`, `groq`, and `ollama`
+- [ ] Define `TripGraphState` and structured Pydantic schemas for all 4 agents
+- [ ] Implement Transport Agent, Hotel Agent, Itinerary Agent, and Final Response Agent nodes
+- [ ] Implement guardrails (`schema`, `catalog_grounding`, `temporal_feasibility`, `budget_consistency`, `provenance`) with bounded retries (`MAX_AGENT_RETRIES`)
+- [ ] Wire deterministic `BudgetService` node between Itinerary and Final Response agents
+
+### Acceptance Criteria
+- Four-agent LangGraph `StateGraph` runs end-to-end in `fake` mode with zero network calls or API keys
+- Guardrails reject hallucinated `record_id`s, altered INR prices, invalid dates, and closed-day conflicts
+
+### Verification Commands
+```powershell
+.\.venv\Scripts\pytest.exe -c backend\pyproject.toml tests/unit/test_guardrails.py tests/integration/test_langgraph_pipeline.py -v
+```
+
+---
+
+## Phase 5 — Trip Planning & Session API Endpoints
+**Status:** `NOT_STARTED`
+
+### Tasks
+- [ ] Implement `POST /api/v1/trips/plan` invoking LangGraph (`session_id = thread_id`) + SQLite persistence
+- [ ] Implement `GET /api/v1/sessions` and `GET /api/v1/sessions/{session_id}`
+- [ ] Implement `GET /api/v1/destinations` serving the 8 seeded Indian cities
+- [ ] Write FastAPI integration tests covering valid plans and structured `4xx` error handling
+
+### Acceptance Criteria
+- OpenAPI schema generates cleanly with typed contracts
+- Invalid inputs return structured `4xx` errors with `request_id`
+
+### Verification Commands
+```powershell
+.\.venv\Scripts\pytest.exe -c backend\pyproject.toml tests/integration/test_api_endpoints.py -v
+```
+
+---
+
+## Phase 6 — Full React + TypeScript Frontend
+**Status:** `NOT_STARTED`
+
+### Tasks
+- [ ] Build Trip Planner intake form (origin, 8 destinations, dates, travelers, INR budget, preferences)
+- [ ] Build Transport, Hotel, and day-by-day Itinerary views with `LIVE | ESTIMATE | DEMO` provenance badges
+- [ ] Integrate **Leaflet** map view and **Recharts** INR budget breakdown chart
+- [ ] Build Session History page to inspect saved plans
+- [ ] Add Vitest component tests
+
+### Acceptance Criteria
+- Strict TypeScript compilation (`tsc --noEmit`) and ESLint pass with zero errors
+- All priced items display clear `LIVE | ESTIMATE | DEMO` provenance indicators
+
+### Verification Commands
+```powershell
+Push-Location frontend; npm run lint; npm run typecheck; npm test; npm run build; Pop-Location
+```
+
+---
+
+## Phase 7 — Comprehensive Testing & Agent Evaluations
+**Status:** `NOT_STARTED`
+
+### Tasks
+- [ ] Complete unit, integration, and **Playwright** E2E test suites (`tests/unit/`, `tests/integration/`, `tests/e2e/`)
+- [ ] Create golden evaluation scenarios in `evals/datasets/` and automated rubric checks in `evals/rubrics/`
+- [ ] Verify 100% grounding, INR `Decimal` accuracy, and provenance compliance across all eval scenarios
+
+### Acceptance Criteria
+- Full backend, frontend, and Playwright E2E suites pass offline
+- Eval runner reports 100% pass rate on grounding and `Decimal` invariants
+
+### Verification Commands
+```powershell
+.\.venv\Scripts\pytest.exe -c backend\pyproject.toml tests -v
+.\.venv\Scripts\python.exe scripts/run_evals.py --mode fake
+Push-Location frontend; npx playwright test; Pop-Location
+```
+
+---
+
+## Phase 8 — Containerization & GitHub Actions CI/CD
+**Status:** `NOT_STARTED`
+
+### Tasks
+- [ ] Create `backend/Dockerfile` and `frontend/Dockerfile` (multi-stage, non-root)
+- [ ] Finalize `docker-compose.yml` (single backend instance + persistent SQLite volume)
+- [ ] Create `.github/workflows/ci.yml` and `.github/workflows/cd.yml` pushing images to `ghcr.io`
+
+### Acceptance Criteria
+- `docker compose build && docker compose up -d` starts healthy `backend` and `frontend` containers
+- CI workflow passes lint, typecheck, tests, evals, and image builds
+
+### Verification Commands
+```powershell
+docker compose build
+docker compose up -d
+curl -f http://localhost:8000/api/v1/health
+docker compose down
+```
+
+---
+
+## Phase 9 — Staging & Production Deployment
+**Status:** `NOT_STARTED`
+
+### Tasks
+- [ ] Provision Staging and Production Docker Compose hosts (`ghcr.io` images + persistent SQLite volume + backup policy)
+- [ ] Deploy Staging and run smoke tests
+- [ ] Promote verified Staging image digest to Production with manual approval gate
+
+### Acceptance Criteria
+- Staging and Production pass `/api/v1/health` and session persistence across container restarts
+
+### Verification Commands
+```powershell
+curl -f "$TARGET_URL/api/v1/health"
+python scripts/smoke_test.py --base-url "$TARGET_URL"
+```
