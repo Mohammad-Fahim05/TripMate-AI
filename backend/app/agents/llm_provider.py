@@ -672,10 +672,10 @@ class OpenAICompatibleJSONClient:
             self.token_budget.record(p_tok, c_tok)
             return content
 
-        model = self.model or "gemini-2.5-flash"
+        model = self.model or "gemini-3.5-flash-lite"
         body = self._post_json(
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-            params={"key": self.api_key},
+            headers={"x-goog-api-key": self.api_key},
             payload={
                 "systemInstruction": {"parts": [{"text": system_prompt}]},
                 "contents": [{"role": "user", "parts": [{"text": user_content}]}],

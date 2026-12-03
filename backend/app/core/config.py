@@ -43,7 +43,10 @@ class Settings(BaseSettings):
     )
     log_level: str = "INFO"
 
-    cors_origins: str = "http://localhost:5173,http://localhost:3000"
+    cors_origins: str = Field(
+        default="http://localhost:5173,http://localhost:3000",
+        validation_alias=AliasChoices("CORS_ORIGINS", "ALLOWED_ORIGINS"),
+    )
 
     db_path: str = "./storage/tripmate.db"
     data_dir: str | None = None

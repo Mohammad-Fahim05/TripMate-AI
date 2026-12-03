@@ -155,7 +155,9 @@ def test_ip_rate_limiting_blocks_cookie_minting_bypass_and_nginx_forwards_header
     db_path = _prepare_migrated_db(tmp_path)
     app = create_app(
         Settings(
+            _env_file=None,  # type: ignore[call-arg]
             db_path=str(db_path),
+            llm_provider="fake",
             rate_limit_requests=60,
             ip_rate_limit_requests=3,
             rate_limit_window_seconds=60,

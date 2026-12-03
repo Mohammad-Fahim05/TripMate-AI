@@ -158,9 +158,11 @@ def test_real_llm_client_timeout_and_usage_tracking() -> None:
     assert usage["total_tokens"] == 150
 
     seen_urls: list[str] = []
+    seen_headers: list[httpx.Headers] = []
 
     def gemini_ok_handler(request: httpx.Request) -> httpx.Response:
         seen_urls.append(str(request.url))
+        seen_headers.append(request.headers)
         return httpx.Response(
             200,
             json={
@@ -184,7 +186,9 @@ def test_real_llm_client_timeout_and_usage_tracking() -> None:
         agent_name="transport", system_prompt="sys", user_data={"x": 1}
     )
     assert json.loads(gemini_raw)["selected_record_id"] == "trn_del_jai"
-    assert seen_urls and "/v1beta/models/gemini-2.5-flash:generateContent" in seen_urls[0]
+    assert seen_urls and "/v1beta/models/gemini-3.5-flash-lite:generateContent" in seen_urls[0]
+    assert "key=" not in seen_urls[0]
+    assert seen_headers[0].get("x-goog-api-key") == "test-key"
 
     settings = Settings(
         llm_provider="fake",
