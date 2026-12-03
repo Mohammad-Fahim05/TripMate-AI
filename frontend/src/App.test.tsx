@@ -1,8 +1,25 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { ProvenanceBadge } from "./components/ProvenanceBadge";
 import type { HealthResponse } from "./types/health";
-import type { DestinationSummary } from "./types/trip";
+import type {
+  DestinationSummary,
+  TripPlanDetailResponse,
+  TripPlanSummaryItem,
+} from "./types/trip";
+
+const MOCK_HEALTH: HealthResponse = {
+  status: "ok",
+  app_name: "TripMate AI",
+  version: "0.1.0",
+  environment: "development",
+  data_mode: "offline_json",
+  default_currency: "INR",
+  llm_provider: "fake",
+  request_id: "req-ui-001",
+  timestamp_utc: "2026-12-03T05:00:00Z",
+};
 
 const MOCK_DESTINATIONS: DestinationSummary[] = [
   {
@@ -23,103 +40,324 @@ const MOCK_DESTINATIONS: DestinationSummary[] = [
     best_seasons: ["November"],
     provenance: "ESTIMATE",
   },
+  {
+    city_id: "goa",
+    name: "Goa",
+    state: "Goa",
+    currency: "INR",
+    airport_iata: "GOI",
+    best_seasons: ["December"],
+    provenance: "ESTIMATE",
+  },
 ];
 
-describe("TripMate AI Phase 4 App", () => {
+const MOCK_PLAN_DETAIL: TripPlanDetailResponse = {
+  id: "plan-1",
+  session_id: "sess-1",
+  job_id: "job-1",
+  created_at: "2026-12-03T05:00:00Z",
+  events: [],
+  plan: {
+    origin_city_id: "delhi",
+    origin_city_name: "Delhi",
+    destination_city_id: "jaipur",
+    destination_city_name: "Jaipur",
+    start_date: "2026-12-10",
+    end_date: "2026-12-12",
+    num_travelers: 2,
+    transport: {
+      option: {
+        record_id: "trn_del_jai",
+        mode: "train",
+        label: "Ajmer Shatabdi Estimate (CC)",
+        origin_city_id: "delhi",
+        destination_city_id: "jaipur",
+        duration_minutes: 270,
+        one_way_group_fare_inr: "1700.00",
+        round_trip_group_fare_inr: "3400.00",
+        currency: "INR",
+        schedule_provenance: "DEMO",
+        fare_provenance: "ESTIMATE",
+        source_note: "Curated offline estimate",
+      },
+      rationale: "Grounded train selection.",
+    },
+    hotel: {
+      record_id: "htl_jai_01",
+      city_id: "jaipur",
+      name: "Moustache Hostel Jaipur",
+      category: "hostel",
+      tier: "budget",
+      neighborhood: "MI Road",
+      nightly_rate_inr: "950.00",
+      rooms_required: 1,
+      nights: 2,
+      total_hotel_inr: "1900.00",
+      currency: "INR",
+      latitude: 26.9165,
+      longitude: 75.8035,
+      provenance: "ESTIMATE",
+      source_note: "Curated offline estimate",
+      rationale: "Budget stay near MI Road.",
+    },
+    itinerary: {
+      total_entry_fees_inr: "200.00",
+      warnings: [],
+      days: [
+        {
+          day_number: 1,
+          trip_date: "2026-12-10",
+          weekday: "Thursday",
+          slots: [
+            {
+              attraction_record_id: "att_jai_01",
+              name: "Amer Fort",
+              category: "heritage",
+              neighborhood: "Amer",
+              day_number: 1,
+              trip_date: "2026-12-10",
+              start_hour: 9,
+              end_hour: 12,
+              entry_fee_per_person_inr: "100.00",
+              group_entry_fee_inr: "200.00",
+              latitude: 26.9855,
+              longitude: 75.8513,
+              provenance: "ESTIMATE",
+              activity_note: "Visit Amer Fort.",
+            },
+          ],
+        },
+      ],
+    },
+    budget_summary: {
+      currency: "INR",
+      breakdown: {
+        transport_inr: "3400.00",
+        hotel_inr: "1900.00",
+        food_inr: "2200.00",
+        local_transit_inr: "1000.00",
+        contingency_inr: "870.00",
+        subtotal_inr: "8700.00",
+        estimated_minimum_total_inr: "9570.00",
+      },
+      requested_budget_inr: "20000.00",
+      estimated_minimum_total_inr: "9570.00",
+      difference_inr: "10430.00",
+      per_person_estimated_inr: "4785.00",
+      rooms_required: 1,
+      nights: 2,
+      days: 2,
+      num_travelers: 2,
+      feasibility_status: "feasible",
+      is_feasible: true,
+      requires_continue_anyway: false,
+      continue_anyway_acknowledged: false,
+      can_proceed: true,
+      warning_message: null,
+      transport_mode_assumed: "train:trn_del_jai",
+      assumptions_version: "2026.12.0",
+      provenance: "ESTIMATE",
+    },
+    narrative: "Planned 2-day estimate for 2 traveler(s): total INR 9570.00.",
+    highlights: ["Delhi to Jaipur"],
+    travel_tips: ["Carry photo ID"],
+    warnings: [],
+    provenance_summary: {
+      transport_schedule: "DEMO",
+      transport_fare: "ESTIMATE",
+      hotel: "ESTIMATE",
+      budget: "ESTIMATE",
+    },
+  },
+};
+
+describe("TripMate AI Phase 6 TraveLand Frontend", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("renders backend health metadata and destinations returned by API", async () => {
-    const mockHealth: HealthResponse = {
-      status: "ok",
-      app_name: "TripMate AI",
-      version: "0.1.0",
-      environment: "development",
-      data_mode: "offline_json",
-      default_currency: "INR",
-      llm_provider: "fake",
-      request_id: "req-ui-001",
-      timestamp_utc: "2026-12-03T05:00:00Z",
-    };
-
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
-      const url =
-        typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (url.endsWith("/api/v1/destinations")) {
-        return Promise.resolve(
-          new Response(JSON.stringify(MOCK_DESTINATIONS), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          })
-        );
-      }
-      return Promise.resolve(
-        new Response(JSON.stringify(mockHealth), {
-          status: 200,
-          headers: {
-            "Content-Type": "application/json",
-            "X-Request-ID": "req-ui-001",
-          },
-        })
-      );
-    });
-
-    render(<App />);
-
-    expect(screen.getByText(/checking backend health/i)).toBeInTheDocument();
-
-    await waitFor(() => {
-      expect(screen.getByText(/OK \(0\.1\.0\)/i)).toBeInTheDocument();
-    });
-
-    expect(screen.getByText("offline_json")).toBeInTheDocument();
-    expect(screen.getByText("INR")).toBeInTheDocument();
-    expect(screen.getByText("fake")).toBeInTheDocument();
-    expect(screen.getByText("req-ui-001")).toBeInTheDocument();
-    expect(screen.getByLabelText("Origin City")).toBeInTheDocument();
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/v1/health",
-      expect.objectContaining({ method: "GET" })
+  it("renders LIVE, ESTIMATE, and DEMO provenance badges distinctly", () => {
+    render(
+      <div>
+        <ProvenanceBadge label="LIVE" />
+        <ProvenanceBadge label="ESTIMATE" />
+        <ProvenanceBadge label="DEMO" />
+      </div>
     );
+    expect(screen.getByText("LIVE")).toBeInTheDocument();
+    expect(screen.getByText("ESTIMATE")).toBeInTheDocument();
+    expect(screen.getByText("DEMO")).toBeInTheDocument();
   });
 
-  it("displays an error alert when the backend health endpoint fails", async () => {
+  it("renders TraveLand sections, destination quick-select, and validates missing dates", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url =
         typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith("/api/v1/destinations")) {
-        return Promise.resolve(
-          new Response(JSON.stringify(MOCK_DESTINATIONS), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          })
-        );
+        return Promise.resolve(new Response(JSON.stringify(MOCK_DESTINATIONS), { status: 200 }));
       }
-      return Promise.resolve(
-        new Response(
-          JSON.stringify({
-            error: {
-              code: "http_503",
-              message: "Service temporarily unavailable",
-              request_id: "req-err-503",
-            },
-          }),
-          {
-            status: 503,
-            headers: { "Content-Type": "application/json" },
-          }
-        )
-      );
+      if (url.endsWith("/api/v1/plans")) {
+        return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+      }
+      return Promise.resolve(new Response(JSON.stringify(MOCK_HEALTH), { status: 200 }));
     });
 
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toBeInTheDocument();
+      expect(screen.getByText(/API OK \(0\.1\.0\)/i)).toBeInTheDocument();
     });
 
-    expect(screen.getByText(/backend unreachable/i)).toBeInTheDocument();
-    expect(screen.getByText(/service temporarily unavailable/i)).toBeInTheDocument();
+    expect(screen.getByText("OpenStreetMap contributors (ODbL)", { exact: false })).toBeInTheDocument();
+
+    // Destination quick-select card updates planner Destination City
+    const goaCard = await screen.findByRole("button", { name: "Select destination Goa" });
+    fireEvent.click(goaCard);
+    expect(screen.getByLabelText<HTMLSelectElement>("Destination City").value).toBe("Goa");
+
+    // Submitting without dates shows inline validation instead of silently defaulting
+    fireEvent.click(screen.getByRole("button", { name: "Plan Trip" }));
+    expect(
+      await screen.findByText(/please select both a start date and an end date/i)
+    ).toBeInTheDocument();
+  });
+
+  it("displays low-budget warning with Continue Anyway toggle and restores session history", async () => {
+    const savedPlans: TripPlanSummaryItem[] = [
+      {
+        id: "plan-1",
+        session_id: "sess-1",
+        job_id: "job-1",
+        origin_city_id: "delhi",
+        origin_city_name: "Delhi",
+        destination_city_id: "jaipur",
+        destination_city_name: "Jaipur",
+        start_date: "2026-12-10",
+        end_date: "2026-12-12",
+        num_travelers: 2,
+        requested_budget_inr: "20000.00",
+        estimated_minimum_total_inr: "9570.00",
+        feasibility_status: "feasible",
+        provenance: "ESTIMATE",
+        created_at: "2026-12-03T05:00:00Z",
+      },
+    ];
+
+    const updatedPlan: TripPlanDetailResponse = {
+      ...MOCK_PLAN_DETAIL,
+      plan: {
+        ...MOCK_PLAN_DETAIL.plan,
+        itinerary: {
+          ...MOCK_PLAN_DETAIL.plan.itinerary,
+          total_entry_fees_inr: "0.00",
+          days: [{ ...MOCK_PLAN_DETAIL.plan.itinerary.days[0], slots: [] }],
+        },
+        budget_summary: {
+          ...MOCK_PLAN_DETAIL.plan.budget_summary,
+          estimated_minimum_total_inr: "9350.00",
+          breakdown: {
+            ...MOCK_PLAN_DETAIL.plan.budget_summary.breakdown,
+            estimated_minimum_total_inr: "9350.00",
+          },
+        },
+      },
+    };
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? "GET";
+
+      if (url.endsWith("/api/v1/health")) {
+        return Promise.resolve(new Response(JSON.stringify(MOCK_HEALTH), { status: 200 }));
+      }
+      if (url.endsWith("/api/v1/destinations")) {
+        return Promise.resolve(new Response(JSON.stringify(MOCK_DESTINATIONS), { status: 200 }));
+      }
+      if (url.endsWith("/api/v1/destinations/jaipur/attractions")) {
+        return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+      }
+      if (url.endsWith("/api/v1/sessions/current")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              session_id: "sess-1",
+              thread_id: "sess-1",
+              csrf_token: "csrf-123",
+              expires_at: "2026-12-04T05:00:00Z",
+              created_at: "2026-12-03T05:00:00Z",
+            }),
+            { status: 200 }
+          )
+        );
+      }
+      if (url.endsWith("/api/v1/plans") && method === "GET") {
+        return Promise.resolve(new Response(JSON.stringify(savedPlans), { status: 200 }));
+      }
+      if (url.endsWith("/api/v1/plans/plan-1")) {
+        return Promise.resolve(new Response(JSON.stringify(MOCK_PLAN_DETAIL), { status: 200 }));
+      }
+      if (url.endsWith("/api/v1/plans/plan-1/days/1/activities") && method === "PATCH") {
+        return Promise.resolve(new Response(JSON.stringify(updatedPlan), { status: 200 }));
+      }
+      if (url.endsWith("/api/v1/plans") && method === "POST") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              error: {
+                code: "budget_insufficient",
+                message: "Budget INR 2000.00 is below estimated minimum INR 14000.00.",
+                request_id: "req-low-1",
+                details: {
+                  budget_summary: {
+                    ...MOCK_PLAN_DETAIL.plan.budget_summary,
+                    requested_budget_inr: "2000.00",
+                    estimated_minimum_total_inr: "14000.00",
+                    difference_inr: "-12000.00",
+                    feasibility_status: "insufficient",
+                    is_feasible: false,
+                    requires_continue_anyway: true,
+                    can_proceed: false,
+                    warning_message: "Budget INR 2000.00 is below estimated minimum INR 14000.00.",
+                  },
+                },
+              },
+            }),
+            { status: 422 }
+          )
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 404 }));
+    });
+
+    render(<App />);
+
+    // Auto-restored plan from session history renders budget & itinerary
+    await waitFor(() => {
+      expect(screen.getAllByText(/INR 9570\.00/i).length).toBeGreaterThanOrEqual(1);
+    });
+    expect(screen.getByText("Amer Fort")).toBeInTheDocument();
+
+    // Open Session History drawer and verify saved plan appears
+    fireEvent.click(screen.getByRole("button", { name: /session history/i }));
+    expect(await screen.findByText(/session trip history/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /close session history/i }));
+
+    // Remove activity and verify PATCH updates Decimal total in UI
+    fireEvent.click(screen.getByRole("button", { name: "Remove Amer Fort" }));
+    await waitFor(() => {
+      expect(screen.getAllByText(/INR 9350\.00/i).length).toBeGreaterThanOrEqual(1);
+    });
+
+    // Submit a ₹2,000 low-budget request and verify Continue Anyway warning banner
+    fireEvent.change(screen.getByLabelText("Start Date"), { target: { value: "2026-12-10" } });
+    fireEvent.change(screen.getByLabelText("End Date"), { target: { value: "2026-12-13" } });
+    fireEvent.change(screen.getByLabelText("Travelers"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("Total Budget (INR)"), { target: { value: "2000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Plan Trip" }));
+
+    expect(await screen.findByText(/low-budget feasibility warning/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue Anyway" })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalled();
   });
 });

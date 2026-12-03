@@ -1,7 +1,7 @@
 # TripMate AI — Implementation Phase Tracker
 
 > **Synchronization Note:** Kept identical with [../PHASE_TRACKER.md](../PHASE_TRACKER.md).  
-> **Current Project State:** Phases 0, 1, 2, 3, 4, and 5 **`COMPLETED`** and verified. Waiting for owner approval before starting **Phase 6**.
+> **Current Project State:** Phases 0, 1, 2, 3, 4, 5, and 6 **`COMPLETED`** and verified. Waiting for owner approval before starting **Phase 7**.
 
 ---
 
@@ -158,23 +158,26 @@ Push-Location frontend; npm run lint; npm run typecheck; npm test; npm run build
 
 ---
 
-## Phase 6 — Full React + TypeScript Frontend
-**Status:** `NOT_STARTED`
+## Phase 6 — Full `TraveLand` React + TypeScript Frontend (Leaflet, Recharts, Editing & Session History)
+**Status:** `COMPLETED`
 
 ### Tasks
-- [ ] Build Trip Planner intake form (origin, 8 destinations, dates, travelers, INR budget, preferences)
-- [ ] Build Transport, Hotel, and day-by-day Itinerary views with `LIVE | ESTIMATE | DEMO` provenance badges
-- [ ] Integrate **Leaflet** map view and **Recharts** INR budget breakdown chart
-- [ ] Build Session History page to inspect saved plans
-- [ ] Add Vitest component tests
+- [x] Extract real `TraveLand` template assets (`hero-area.jpg`, `about_image.jpg`, `favicon.png`) into `frontend/public/images/` and configure `Poppins` font + `TraveLand` palette (`#EEC41E`, `#38424D`, `#747E88`, `#F9FAFB`) + `@media print` stylesheet
+- [x] Implement `TraveLand` hero banner (`rounded-bl-[85px] md:rounded-bl-[120px] lg:rounded-bl-[165px]`), sticky navbar, 8 Indian destination quick-select cards, asymmetric Data & Trust section, 4-Agent pipeline showcase, and deep slate footer with `/api/v1/health` + OSM (ODbL) / OpenFlights attribution
+- [x] Build Screen 1 (Trip Planner with pill inputs, explicit missing-date validation, and low-budget `Decimal` warning banner + "Continue Anyway" toggle)
+- [x] Build Screen 2 (Live 4-agent polling progress tracker with `revision_count`, `total_duration_ms`, `agent_events`, and `guardrail_audit`)
+- [x] Build Screen 3 (Validated itinerary, `LIVE | ESTIMATE | DEMO` badges, Recharts budget donut chart, interactive Leaflet map, inline activity editing/removal via `PATCH`, and single-day regeneration via `POST`)
+- [x] Build Screen 4 (Session History drawer restoring saved plans on reload via `GET /api/v1/plans` + `GET /api/v1/plans/{plan_id}`)
+- [x] Write Vitest component tests (`frontend/src/App.test.tsx`) and expand Playwright E2E (`frontend/e2e/vertical_slice.spec.ts`)
 
 ### Acceptance Criteria
-- Strict TypeScript compilation (`tsc --noEmit`) and ESLint pass with zero errors
+- Strict TypeScript (`tsc --noEmit`), ESLint, Vitest (`3 passed`), Vite build, and Playwright E2E (Delhi → Jaipur creation, activity removal budget update, reload restoration) all pass
 - All priced items display clear `LIVE | ESTIMATE | DEMO` provenance indicators
 
 ### Verification Commands
 ```powershell
-Push-Location frontend; npm run lint; npm run typecheck; npm test; npm run build; Pop-Location
+.\.venv\Scripts\pytest.exe -c backend\pyproject.toml -v
+Push-Location frontend; npm run lint; npm run typecheck; npm test; npm run build; npm run test:e2e; Pop-Location
 ```
 
 ---

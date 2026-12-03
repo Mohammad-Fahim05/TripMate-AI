@@ -1,1 +1,41 @@
 @import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@layer base {
+  html,
+  body {
+    font-family: "Poppins", ui-sans-serif, system-ui, sans-serif;
+    color: #747e88;
+    background-color: #ffffff;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    color: #38424d;
+  }
+}
+
+.shadow-traveland-card {
+  box-shadow: 0 0 25px rgba(173, 206, 243, 0.25);
+}
+
+.shadow-traveland-gold {
+  box-shadow: 0 3px 22px rgba(238, 196, 30, 0.3);
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #1f2937 !important;
+  }
+
+  .print-break-inside-avoid {
+    break-inside: avoid;
+  }
+}

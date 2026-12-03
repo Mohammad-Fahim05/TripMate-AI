@@ -1,15 +1,15 @@
 import { expect, test } from "@playwright/test";
 
-test("Delhi to Jaipur full vertical slice works in fake mode with zero API keys", async ({
+test("Delhi to Jaipur trip, activity removal budget update, and reload history restoration", async ({
   page,
 }) => {
   await page.goto("/");
 
-  // Phase 1 health check passes
-  await expect(page.getByText(/OK \(0\.1\.0\)/i)).toBeVisible();
-  await expect(page.getByText("fake")).toBeVisible();
+  // Footer live health check passes in fake mode with zero API keys
+  await expect(page.getByText(/API OK \(0\.1\.0\)/i)).toBeVisible();
+  await expect(page.getByText(/fake/i).first()).toBeVisible();
 
-  // Destinations loaded from /api/v1/destinations
+  // Fill required trip inputs
   const originSelect = page.getByLabel("Origin City");
   const destSelect = page.getByLabel("Destination City");
   await expect(originSelect).toBeEnabled();
@@ -24,13 +24,35 @@ test("Delhi to Jaipur full vertical slice works in fake mode with zero API keys"
 
   await page.getByRole("button", { name: "Plan Trip" }).click();
 
-  // Job polling reaches COMPLETED and renders validated plan + BudgetSummary + provenance badges
+  // Wait for 4-agent pipeline completion & validated result
   await expect(page.getByText(/Pipeline Status:\s*COMPLETED/i)).toBeVisible({
     timeout: 20_000,
   });
   await expect(page.getByRole("heading", { name: /Delhi → Jaipur/i })).toBeVisible();
   await expect(page.getByText(/Budget Summary \(INR Decimal\)/i)).toBeVisible();
-  await expect(page.getByText(/Day-by-Day Itinerary/i)).toBeVisible();
+  await expect(page.getByText(/Interactive Trip Map/i)).toBeVisible();
   await expect(page.getByText("ESTIMATE").first()).toBeVisible();
   await expect(page.getByText("DEMO").first()).toBeVisible();
+
+  // Capture initial Estimated Total and remove the first paid attraction (Amer Fort)
+  const removeAmerBtn = page.getByRole("button", { name: "Remove Amer Fort" });
+  await expect(removeAmerBtn).toBeVisible();
+  const initialSummaryText = await page.getByLabel("Generated Trip Plan").innerText();
+  await removeAmerBtn.click();
+
+  await expect(removeAmerBtn).toBeHidden({ timeout: 10_000 });
+  await expect(async () => {
+    const updatedText = await page.getByLabel("Generated Trip Plan").innerText();
+    expect(updatedText).not.toEqual(initialSummaryText);
+  }).toPass({ timeout: 10_000 });
+
+  // Reload browser and verify active cookie session restores the saved plan & Session History
+  await page.reload();
+  await expect(page.getByRole("heading", { name: /Delhi → Jaipur/i })).toBeVisible({
+    timeout: 15_000,
+  });
+
+  await page.getByRole("button", { name: /session history/i }).click();
+  await expect(page.getByText(/Session Trip History/i)).toBeVisible();
+  await expect(page.getByRole("button", { name: /Delhi → Jaipur/i })).toBeVisible();
 });

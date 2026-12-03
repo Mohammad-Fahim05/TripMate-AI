@@ -1,35 +1,70 @@
+import { AlertTriangle } from "lucide-react";
 import { useState } from "react";
-import type { DestinationSummary, TripPlanCreateRequest } from "../types/trip";
+import { ApiClientError } from "../services/api";
+import type { BudgetSummary, DestinationSummary, TripPlanCreateRequest } from "../types/trip";
+
+type TransportMode = "train" | "bus" | "cab" | "flight";
+const ALL_MODES: readonly TransportMode[] = ["train", "bus", "cab", "flight"];
 
 interface TripPlannerFormProps {
   destinations: DestinationSummary[];
+  destinationCity: string;
+  onDestinationCityChange: (city: string) => void;
   isSubmitting: boolean;
-  submitError: string | null;
+  submitError: Error | null;
   onSubmit: (payload: TripPlanCreateRequest) => void;
+}
+
+function extractInsufficientBudget(err: Error | null): BudgetSummary | null {
+  if (!(err instanceof ApiClientError) || err.code !== "budget_insufficient") {
+    return null;
+  }
+  const raw = err.details?.budget_summary;
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+  return raw as BudgetSummary;
 }
 
 export function TripPlannerForm({
   destinations,
+  destinationCity,
+  onDestinationCityChange,
   isSubmitting,
   submitError,
   onSubmit,
 }: TripPlannerFormProps) {
   const [originCity, setOriginCity] = useState("Delhi");
-  const [destinationCity, setDestinationCity] = useState("Jaipur");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [numTravelers, setNumTravelers] = useState(2);
   const [budgetInr, setBudgetInr] = useState("20000");
   const [stayTier, setStayTier] = useState<"budget" | "midrange" | "comfort">("budget");
-  const [transportPreference, setTransportPreference] = useState<
-    "any" | "train" | "bus" | "cab" | "flight"
-  >("any");
+  const [allowedModes, setAllowedModes] = useState<TransportMode[]>([
+    "train",
+    "bus",
+    "cab",
+    "flight",
+  ]);
   const [continueAnyway, setContinueAnyway] = useState(false);
   const [notes, setNotes] = useState("");
+  const [inlineError, setInlineError] = useState<string | null>(null);
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    onSubmit({
+  const insufficientBudget = extractInsufficientBudget(submitError);
+
+  function toggleMode(mode: TransportMode) {
+    setAllowedModes((prev) => {
+      if (prev.includes(mode)) {
+        return prev.length === 1 ? prev : prev.filter((m) => m !== mode);
+      }
+      return [...prev, mode];
+    });
+  }
+
+  function buildPayload(forceContinueAnyway: boolean): TripPlanCreateRequest {
+    const preference: TripPlanCreateRequest["transport_preference"] =
+      allowedModes.length === 1 ? allowedModes[0] : "any";
+    return {
       origin_city: originCity,
       destination_city: destinationCity,
       start_date: startDate,
@@ -37,33 +72,68 @@ export function TripPlannerForm({
       num_travelers: numTravelers,
       total_budget_inr: budgetInr,
       stay_tier: stayTier,
-      transport_preference: transportPreference,
+      transport_preference: preference,
       pace: "balanced",
-      continue_anyway: continueAnyway,
+      continue_anyway: forceContinueAnyway,
       notes,
-    });
+    };
   }
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!startDate || !endDate) {
+      setInlineError("Please select both a start date and an end date.");
+      return;
+    }
+    if (endDate <= startDate) {
+      setInlineError("End date must be strictly after start date.");
+      return;
+    }
+    if (originCity.toLowerCase() === destinationCity.toLowerCase()) {
+      setInlineError("Origin city and destination city must be different.");
+      return;
+    }
+    setInlineError(null);
+    onSubmit(buildPayload(continueAnyway));
+  }
+
+  function handleContinueAnywaySubmit() {
+    setContinueAnyway(true);
+    setInlineError(null);
+    onSubmit(buildPayload(true));
+  }
+
+  const inputClass =
+    "w-full rounded-full border-2 border-[#DBDBDB] bg-white px-4 py-2.5 text-sm text-[#38424D] transition focus:border-[#EEC41E] focus:outline-none";
 
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-xl"
+      noValidate
+      className="rounded-3xl border border-slate-100 bg-white p-6 shadow-traveland-card sm:p-8"
     >
-      <div className="mb-5">
-        <h2 className="text-lg font-semibold text-white">Plan a Trip (8 Indian Cities · INR)</h2>
-        <p className="text-sm text-slate-400">
-          Offline-first 4-agent LangGraph planner with Decimal budgeting and explicit provenance.
-        </p>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <span className="inline-block rounded-full bg-[#EEC41E]/20 px-3 py-0.5 text-xs font-semibold text-[#38424D]">
+            INR Decimal Planner
+          </span>
+          <h2 className="mt-1.5 text-xl font-bold text-[#38424D]">
+            Configure Your Offline-Verified Trip
+          </h2>
+        </div>
+        <span className="text-xs text-[#747E88]">
+          Zero live network calls · Dates required explicitly
+        </span>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <label className="block text-sm">
-          <span className="mb-1 block text-slate-300">Origin City</span>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <label className="block text-xs font-semibold text-[#38424D]">
+          <span className="mb-1.5 block">Origin City</span>
           <select
             aria-label="Origin City"
             value={originCity}
             onChange={(e) => setOriginCity(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+            className={inputClass}
           >
             {destinations.map((city) => (
               <option key={city.city_id} value={city.name}>
@@ -73,13 +143,13 @@ export function TripPlannerForm({
           </select>
         </label>
 
-        <label className="block text-sm">
-          <span className="mb-1 block text-slate-300">Destination City</span>
+        <label className="block text-xs font-semibold text-[#38424D]">
+          <span className="mb-1.5 block">Destination City</span>
           <select
             aria-label="Destination City"
             value={destinationCity}
-            onChange={(e) => setDestinationCity(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+            onChange={(e) => onDestinationCityChange(e.target.value)}
+            className={inputClass}
           >
             {destinations.map((city) => (
               <option key={city.city_id} value={city.name}>
@@ -89,63 +159,13 @@ export function TripPlannerForm({
           </select>
         </label>
 
-        <label className="block text-sm">
-          <span className="mb-1 block text-slate-300">Start Date</span>
-          <input
-            aria-label="Start Date"
-            type="date"
-            required
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
-          />
-        </label>
-
-        <label className="block text-sm">
-          <span className="mb-1 block text-slate-300">End Date</span>
-          <input
-            aria-label="End Date"
-            type="date"
-            required
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
-          />
-        </label>
-
-        <label className="block text-sm">
-          <span className="mb-1 block text-slate-300">Travelers</span>
-          <input
-            aria-label="Travelers"
-            type="number"
-            min={1}
-            max={20}
-            required
-            value={numTravelers}
-            onChange={(e) => setNumTravelers(Number(e.target.value))}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
-          />
-        </label>
-
-        <label className="block text-sm">
-          <span className="mb-1 block text-slate-300">Total Budget (INR)</span>
-          <input
-            aria-label="Total Budget (INR)"
-            type="text"
-            required
-            value={budgetInr}
-            onChange={(e) => setBudgetInr(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
-          />
-        </label>
-
-        <label className="block text-sm">
-          <span className="mb-1 block text-slate-300">Stay Tier</span>
+        <label className="block text-xs font-semibold text-[#38424D]">
+          <span className="mb-1.5 block">Hotel Tier</span>
           <select
-            aria-label="Stay Tier"
+            aria-label="Hotel Tier"
             value={stayTier}
             onChange={(e) => setStayTier(e.target.value as "budget" | "midrange" | "comfort")}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+            className={inputClass}
           >
             <option value="budget">Budget</option>
             <option value="midrange">Midrange</option>
@@ -153,64 +173,161 @@ export function TripPlannerForm({
           </select>
         </label>
 
-        <label className="block text-sm">
-          <span className="mb-1 block text-slate-300">Transport Preference</span>
-          <select
-            aria-label="Transport Preference"
-            value={transportPreference}
-            onChange={(e) =>
-              setTransportPreference(
-                e.target.value as "any" | "train" | "bus" | "cab" | "flight"
-              )
-            }
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
-          >
-            <option value="any">Any (Lowest Cost)</option>
-            <option value="train">Train</option>
-            <option value="bus">Bus</option>
-            <option value="cab">Cab</option>
-            <option value="flight">Flight</option>
-          </select>
+        <label className="block text-xs font-semibold text-[#38424D]">
+          <span className="mb-1.5 block">Start Date</span>
+          <input
+            aria-label="Start Date"
+            type="date"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            className={inputClass}
+          />
         </label>
+
+        <label className="block text-xs font-semibold text-[#38424D]">
+          <span className="mb-1.5 block">End Date</span>
+          <input
+            aria-label="End Date"
+            type="date"
+            value={endDate}
+            onChange={(e) => setEndDate(e.target.value)}
+            className={inputClass}
+          />
+        </label>
+
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block text-xs font-semibold text-[#38424D]">
+            <span className="mb-1.5 block">Travelers</span>
+            <input
+              aria-label="Travelers"
+              type="number"
+              min={1}
+              max={20}
+              value={numTravelers}
+              onChange={(e) => setNumTravelers(Number(e.target.value))}
+              className={inputClass}
+            />
+          </label>
+
+          <label className="block text-xs font-semibold text-[#38424D]">
+            <span className="mb-1.5 block">Budget (₹ INR)</span>
+            <input
+              aria-label="Total Budget (INR)"
+              type="text"
+              value={budgetInr}
+              onChange={(e) => setBudgetInr(e.target.value)}
+              className={inputClass}
+            />
+          </label>
+        </div>
       </div>
 
-      <label className="mt-4 block text-sm">
-        <span className="mb-1 block text-slate-300">Preferences / Notes (max 1,500 chars)</span>
-        <textarea
+      <div className="mt-4">
+        <span className="mb-2 block text-xs font-semibold text-[#38424D]">
+          Allowed Transport Modes
+        </span>
+        <div className="flex flex-wrap gap-2">
+          {ALL_MODES.map((mode) => {
+            const active = allowedModes.includes(mode);
+            return (
+              <label
+                key={mode}
+                className={`inline-flex cursor-pointer items-center gap-2 rounded-full border-2 px-3.5 py-1.5 text-xs font-semibold capitalize transition ${
+                  active
+                    ? "border-[#EEC41E] bg-[#EEC41E]/15 text-[#38424D]"
+                    : "border-[#DBDBDB] bg-white text-[#747E88]"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={active}
+                  onChange={() => toggleMode(mode)}
+                  className="accent-[#EEC41E]"
+                />
+                {mode}
+              </label>
+            );
+          })}
+        </div>
+      </div>
+
+      <label className="mt-4 block text-xs font-semibold text-[#38424D]">
+        <span className="mb-1.5 block">Preferences / Notes (max 1,500 chars)</span>
+        <input
           aria-label="Preferences / Notes"
-          rows={2}
+          type="text"
           maxLength={1500}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          placeholder="Heritage forts, vegetarian food, relaxed mornings..."
-          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+          placeholder="Heritage forts, local cuisine, relaxed mornings..."
+          className={inputClass}
         />
       </label>
 
-      <label className="mt-3 flex items-center gap-2 text-sm text-slate-300">
+      <label className="mt-3 flex items-center gap-2 text-xs text-[#747E88]">
         <input
           type="checkbox"
           checked={continueAnyway}
           onChange={(e) => setContinueAnyway(e.target.checked)}
-          className="h-4 w-4 rounded border-slate-700 bg-slate-950"
+          className="h-4 w-4 accent-[#EEC41E]"
         />
         <span>Continue anyway if budget is below estimated minimum</span>
       </label>
 
-      {submitError ? (
+      {inlineError ? (
         <div
           role="alert"
-          className="mt-4 rounded-lg border border-rose-500/40 bg-rose-950/40 p-3 text-sm text-rose-200"
+          className="mt-4 rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800"
         >
-          {submitError}
+          {inlineError}
         </div>
       ) : null}
 
-      <div className="mt-5">
+      {insufficientBudget ? (
+        <div
+          role="alert"
+          className="mt-4 rounded-2xl border-2 border-[#EEC41E] bg-[#EEC41E]/10 p-4 text-xs text-[#38424D]"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D9B115]" />
+            <div className="space-y-2">
+              <p className="font-bold">Low-Budget Feasibility Warning</p>
+              <p className="text-[#747E88]">{insufficientBudget.warning_message}</p>
+              <div className="grid grid-cols-2 gap-2 rounded-xl bg-white p-3 font-mono text-[11px] sm:grid-cols-3">
+                <span>Transport: ₹{insufficientBudget.breakdown.transport_inr}</span>
+                <span>Hotel: ₹{insufficientBudget.breakdown.hotel_inr}</span>
+                <span>Food: ₹{insufficientBudget.breakdown.food_inr}</span>
+                <span>Local Transit: ₹{insufficientBudget.breakdown.local_transit_inr}</span>
+                <span>Contingency: ₹{insufficientBudget.breakdown.contingency_inr}</span>
+                <span className="font-bold">
+                  Est. Min: ₹{insufficientBudget.estimated_minimum_total_inr}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleContinueAnywaySubmit}
+                disabled={isSubmitting}
+                className="rounded-full bg-[#38424D] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#EEC41E] hover:text-[#38424D]"
+              >
+                Continue Anyway
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : submitError ? (
+        <div
+          role="alert"
+          className="mt-4 rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800"
+        >
+          {submitError.message}
+        </div>
+      ) : null}
+
+      <div className="mt-5 flex items-center gap-3">
         <button
           type="submit"
           disabled={isSubmitting || destinations.length === 0}
-          className="rounded-lg bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+          className="rounded-full bg-[#EEC41E] px-7 py-3 text-sm font-semibold text-[#38424D] shadow-traveland-gold transition hover:bg-[#D9B115] disabled:opacity-50"
         >
           {isSubmitting ? "Submitting..." : "Plan Trip"}
         </button>

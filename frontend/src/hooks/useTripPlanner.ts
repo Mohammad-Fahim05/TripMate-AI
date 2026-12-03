@@ -1,22 +1,46 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  fetchCityAttractions,
   fetchDestinations,
   fetchJobStatus,
+  fetchSessionPlans,
   fetchTripPlan,
+  regenerateDay,
   submitTripPlan,
+  updateDayActivities,
 } from "../services/api";
 import type {
+  AttractionSummary,
+  DayActivityEditItem,
   DestinationSummary,
   PlanningJobResponse,
   TripPlanCreateRequest,
   TripPlanCreateResponse,
   TripPlanDetailResponse,
+  TripPlanSummaryItem,
 } from "../types/trip";
 
 export function useDestinations() {
   return useQuery<DestinationSummary[], Error>({
     queryKey: ["destinations"],
     queryFn: fetchDestinations,
+    retry: false,
+  });
+}
+
+export function useCityAttractions(cityId: string | null) {
+  return useQuery<AttractionSummary[], Error>({
+    queryKey: ["city-attractions", cityId],
+    queryFn: () => fetchCityAttractions(cityId ?? ""),
+    enabled: Boolean(cityId),
+    retry: false,
+  });
+}
+
+export function useSessionPlans() {
+  return useQuery<TripPlanSummaryItem[], Error>({
+    queryKey: ["session-plans"],
+    queryFn: fetchSessionPlans,
     retry: false,
   });
 }
@@ -49,5 +73,36 @@ export function useTripPlan(planId: string | null) {
     queryFn: () => fetchTripPlan(planId ?? ""),
     enabled: Boolean(planId),
     retry: false,
+  });
+}
+
+export function useUpdateDayActivities() {
+  const queryClient = useQueryClient();
+  return useMutation<
+    TripPlanDetailResponse,
+    Error,
+    { planId: string; dayNumber: number; activities: DayActivityEditItem[] }
+  >({
+    mutationFn: ({ planId, dayNumber, activities }) =>
+      updateDayActivities(planId, dayNumber, activities),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["trip-plan", updated.id], updated);
+      void queryClient.invalidateQueries({ queryKey: ["session-plans"] });
+    },
+  });
+}
+
+export function useRegenerateDay() {
+  const queryClient = useQueryClient();
+  return useMutation<
+    TripPlanDetailResponse,
+    Error,
+    { planId: string; dayNumber: number; notes?: string }
+  >({
+    mutationFn: ({ planId, dayNumber, notes }) => regenerateDay(planId, dayNumber, notes ?? ""),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["trip-plan", updated.id], updated);
+      void queryClient.invalidateQueries({ queryKey: ["session-plans"] });
+    },
   });
 }

@@ -1,26 +1,43 @@
 import type { ApiErrorPayload, HealthResponse } from "../types/health";
 import type {
+  AttractionSummary,
+  DayActivityEditItem,
   DestinationSummary,
   PlanningJobResponse,
   SessionInfoResponse,
   TripPlanCreateRequest,
   TripPlanCreateResponse,
   TripPlanDetailResponse,
+  TripPlanSummaryItem,
 } from "../types/trip";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
+
+interface ExtendedApiErrorPayload extends ApiErrorPayload {
+  error: ApiErrorPayload["error"] & {
+    details?: Record<string, unknown>;
+  };
+}
 
 export class ApiClientError extends Error {
   public readonly statusCode: number;
   public readonly code: string;
   public readonly requestId: string | null;
+  public readonly details?: Record<string, unknown>;
 
-  constructor(message: string, statusCode: number, code: string, requestId: string | null) {
+  constructor(
+    message: string,
+    statusCode: number,
+    code: string,
+    requestId: string | null,
+    details?: Record<string, unknown>
+  ) {
     super(message);
     this.name = "ApiClientError";
     this.statusCode = statusCode;
     this.code = code;
     this.requestId = requestId;
+    this.details = details;
   }
 }
 
@@ -29,19 +46,21 @@ async function parseErrorResponse(response: Response, fallbackMessage: string): 
   let message = fallbackMessage;
   let code = `http_${response.status}`;
   let requestId = headerRequestId;
+  let details: Record<string, unknown> | undefined;
 
   try {
-    const parsed = (await response.json()) as Partial<ApiErrorPayload>;
+    const parsed = (await response.json()) as Partial<ExtendedApiErrorPayload>;
     if (parsed.error) {
       message = parsed.error.message || message;
       code = parsed.error.code || code;
       requestId = parsed.error.request_id ?? requestId;
+      details = parsed.error.details;
     }
   } catch {
     // Keep fallback message when body is not JSON
   }
 
-  throw new ApiClientError(message, response.status, code, requestId);
+  throw new ApiClientError(message, response.status, code, requestId, details);
 }
 
 export async function fetchHealth(): Promise<HealthResponse> {
@@ -65,6 +84,21 @@ export async function fetchDestinations(): Promise<DestinationSummary[]> {
     return parseErrorResponse(response, "Failed to load destinations.");
   }
   return (await response.json()) as DestinationSummary[];
+}
+
+export async function fetchCityAttractions(cityId: string): Promise<AttractionSummary[]> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/destinations/${encodeURIComponent(cityId)}/attractions`,
+    {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      credentials: "include",
+    }
+  );
+  if (!response.ok) {
+    return parseErrorResponse(response, "Failed to load city attractions.");
+  }
+  return (await response.json()) as AttractionSummary[];
 }
 
 export async function ensureSession(): Promise<SessionInfoResponse> {
@@ -141,6 +175,71 @@ export async function fetchTripPlan(planId: string): Promise<TripPlanDetailRespo
   });
   if (!response.ok) {
     return parseErrorResponse(response, "Failed to load trip plan.");
+  }
+  return (await response.json()) as TripPlanDetailResponse;
+}
+
+export async function fetchSessionPlans(): Promise<TripPlanSummaryItem[]> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/plans`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    credentials: "include",
+  });
+  if (response.status === 401) {
+    return [];
+  }
+  if (!response.ok) {
+    return parseErrorResponse(response, "Failed to load session history.");
+  }
+  return (await response.json()) as TripPlanSummaryItem[];
+}
+
+export async function updateDayActivities(
+  planId: string,
+  dayNumber: number,
+  activities: DayActivityEditItem[]
+): Promise<TripPlanDetailResponse> {
+  const session = await ensureSession();
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/plans/${encodeURIComponent(planId)}/days/${dayNumber}/activities`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-CSRF-Token": session.csrf_token,
+      },
+      credentials: "include",
+      body: JSON.stringify({ activities }),
+    }
+  );
+  if (!response.ok) {
+    return parseErrorResponse(response, "Failed to update day activities.");
+  }
+  return (await response.json()) as TripPlanDetailResponse;
+}
+
+export async function regenerateDay(
+  planId: string,
+  dayNumber: number,
+  notes: string = ""
+): Promise<TripPlanDetailResponse> {
+  const session = await ensureSession();
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/plans/${encodeURIComponent(planId)}/days/${dayNumber}/regenerate`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-CSRF-Token": session.csrf_token,
+      },
+      credentials: "include",
+      body: JSON.stringify({ notes }),
+    }
+  );
+  if (!response.ok) {
+    return parseErrorResponse(response, "Failed to regenerate day itinerary.");
   }
   return (await response.json()) as TripPlanDetailResponse;
 }

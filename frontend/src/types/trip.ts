@@ -10,6 +10,17 @@ export interface DestinationSummary {
   provenance: Provenance;
 }
 
+export interface AttractionSummary {
+  record_id: string;
+  city_id: string;
+  name: string;
+  category: string;
+  neighborhood: string;
+  entry_fee_inr: string;
+  closed_days: string[];
+  provenance: Provenance;
+}
+
 export interface SessionInfoResponse {
   session_id: string;
   thread_id: string;
@@ -82,6 +93,14 @@ export interface AgentEventItem {
   created_at: string;
 }
 
+export interface GuardrailAuditEntry {
+  agent_name: string;
+  step_status: string;
+  attempt: number;
+  violations: string[];
+  created_at: string;
+}
+
 export interface PlanningJobResponse {
   id: string;
   session_id: string;
@@ -89,6 +108,10 @@ export interface PlanningJobResponse {
   progress_percent: number;
   current_step: string | null;
   plan_id: string | null;
+  progress_metadata: Record<string, unknown>;
+  revision_count: number;
+  total_duration_ms: number;
+  guardrail_audit: GuardrailAuditEntry[];
   error_message: string | null;
   events: AgentEventItem[];
   created_at: string;
@@ -192,4 +215,29 @@ export interface TripPlanDetailResponse {
   created_at: string;
   plan: FinalTripPlanPayload;
   events: AgentEventItem[];
+}
+
+export interface TripPlanSummaryItem {
+  id: string;
+  session_id: string;
+  job_id: string | null;
+  origin_city_id: string;
+  origin_city_name: string;
+  destination_city_id: string;
+  destination_city_name: string;
+  start_date: string;
+  end_date: string;
+  num_travelers: number;
+  requested_budget_inr: string;
+  estimated_minimum_total_inr: string;
+  feasibility_status: "feasible" | "tight" | "insufficient";
+  provenance: Provenance;
+  created_at: string;
+}
+
+export interface DayActivityEditItem {
+  attraction_record_id: string;
+  start_hour: number;
+  end_hour: number;
+  activity_note: string;
 }

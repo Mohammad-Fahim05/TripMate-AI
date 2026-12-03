@@ -33,7 +33,7 @@
 | **Phase 3** | SQLite Persistence, Sessions, Security & Checkpointer | SQLAlchemy 2.x + Alembic, cookie sessions, CSRF, rate limits, startup recovery, LangGraph SQLite checkpointer | `COMPLETED` |
 | **Phase 4** | Layered Transport, 4-Agent LangGraph, Guardrails & Vertical Slice | `LocalTransportProvider` + `RailRadarAdapter`, 4-agent LangGraph + `FakeLLM`, guardrails, vertical slice UI + E2E | `COMPLETED` |
 | **Phase 5** | Plan Management APIs & Cross-Session Ownership | Session plan history, day activity editing, single-day regeneration, enriched job telemetry, ownership checks | `COMPLETED` |
-| **Phase 6** | Full React + TypeScript Frontend | Planner form, Leaflet map, Recharts INR budget charts, `LIVE \| ESTIMATE \| DEMO` badges, session history | `NOT_STARTED` |
+| **Phase 6** | Full `TraveLand` React + TypeScript Frontend | `TraveLand` design system, Leaflet map, Recharts INR budget chart, activity editing, day regen, session history | `COMPLETED` |
 | **Phase 7** | Automated Testing & Agent Evaluations | Full unit, integration, Playwright E2E tests, and `evals/` golden scenarios | `NOT_STARTED` |
 | **Phase 8** | Containerization & GitHub Actions CI/CD | Dockerfiles, Docker Compose, and CI/CD workflows pushing to `ghcr.io` | `NOT_STARTED` |
 | **Phase 9** | Staging & Production Deployment | Single-instance Docker Compose deployment with persistent SQLite volume & smoke checks | `NOT_STARTED` |

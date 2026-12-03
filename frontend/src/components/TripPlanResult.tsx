@@ -1,129 +1,312 @@
-import type { TripPlanDetailResponse } from "../types/trip";
+import { Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { useState } from "react";
+import {
+  useCityAttractions,
+  useRegenerateDay,
+  useUpdateDayActivities,
+} from "../hooks/useTripPlanner";
+import type {
+  DayActivityEditItem,
+  TripPlanDetailResponse,
+  ValidatedItineraryDay,
+} from "../types/trip";
+import { BudgetBreakdownChart } from "./BudgetBreakdownChart";
 import { ProvenanceBadge } from "./ProvenanceBadge";
+import { TripMap } from "./TripMap";
 
 export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
   const { plan } = detail;
   const { budget_summary: budget, transport, hotel, itinerary } = plan;
 
+  const attractionsQuery = useCityAttractions(plan.destination_city_id);
+  const updateActivities = useUpdateDayActivities();
+  const regenerateDay = useRegenerateDay();
+
+  const [editingDay, setEditingDay] = useState<number | null>(null);
+  const [draftSlots, setDraftSlots] = useState<DayActivityEditItem[]>([]);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  function startEditingDay(day: ValidatedItineraryDay) {
+    setActionError(null);
+    setEditingDay(day.day_number);
+    setDraftSlots(
+      day.slots.map((s) => ({
+        attraction_record_id: s.attraction_record_id,
+        start_hour: s.start_hour,
+        end_hour: s.end_hour,
+        activity_note: s.activity_note,
+      }))
+    );
+  }
+
+  function handleSaveDay(dayNumber: number) {
+    setActionError(null);
+    updateActivities.mutate(
+      { planId: detail.id, dayNumber, activities: draftSlots },
+      {
+        onSuccess: () => setEditingDay(null),
+        onError: (err) => setActionError(err.message),
+      }
+    );
+  }
+
+  function handleRemoveSlot(day: ValidatedItineraryDay, attractionId: string) {
+    setActionError(null);
+    const remaining: DayActivityEditItem[] = day.slots
+      .filter((s) => s.attraction_record_id !== attractionId)
+      .map((s) => ({
+        attraction_record_id: s.attraction_record_id,
+        start_hour: s.start_hour,
+        end_hour: s.end_hour,
+        activity_note: s.activity_note,
+      }));
+    updateActivities.mutate(
+      { planId: detail.id, dayNumber: day.day_number, activities: remaining },
+      { onError: (err) => setActionError(err.message) }
+    );
+  }
+
+  function handleRegenerateDay(dayNumber: number) {
+    setActionError(null);
+    regenerateDay.mutate(
+      { planId: detail.id, dayNumber },
+      {
+        onSuccess: () => setEditingDay(null),
+        onError: (err) => setActionError(err.message),
+      }
+    );
+  }
+
   return (
     <section aria-label="Generated Trip Plan" className="space-y-6">
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-xl">
+      <div className="print-break-inside-avoid rounded-2xl border border-slate-100 bg-white p-6 shadow-traveland-card">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xl font-bold text-white">
-            {plan.origin_city_name} → {plan.destination_city_name}
-          </h2>
-          <div className="flex items-center gap-2">
-            <ProvenanceBadge label={budget.provenance} />
-            <span className="text-xs text-slate-400">
-              {plan.start_date} to {plan.end_date} ({plan.num_travelers} travelers)
-            </span>
+          <div>
+            <h2 className="text-2xl font-bold text-[#38424D]">
+              {plan.origin_city_name} → {plan.destination_city_name}
+            </h2>
+            <p className="mt-0.5 text-xs text-[#747E88]">
+              {plan.start_date} to {plan.end_date} · {plan.num_travelers} traveler(s)
+            </p>
           </div>
+          <ProvenanceBadge label={budget.provenance} />
         </div>
 
-        <p className="mt-3 text-sm leading-relaxed text-slate-200">{plan.narrative}</p>
+        <p className="mt-4 text-sm leading-relaxed text-[#38424D]">{plan.narrative}</p>
 
         {plan.warnings.length > 0 ? (
-          <div className="mt-4 space-y-1 rounded-lg border border-amber-500/40 bg-amber-950/30 p-3 text-xs text-amber-200">
+          <div className="mt-4 space-y-1 rounded-xl border border-[#EEC41E] bg-[#EEC41E]/10 p-3 text-xs text-[#38424D]">
             {plan.warnings.map((w, idx) => (
               <p key={idx}>{w}</p>
             ))}
           </div>
         ) : null}
+
+        {actionError ? (
+          <div
+            role="alert"
+            className="mt-4 rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800"
+          >
+            {actionError}
+          </div>
+        ) : null}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-semibold text-white">Transport Selection</h3>
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <div className="print-break-inside-avoid rounded-2xl border border-slate-100 bg-white p-6 shadow-traveland-card">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-base font-bold text-[#38424D]">Transport Selection</h3>
             <div className="flex gap-1.5">
               <ProvenanceBadge label={transport.option.schedule_provenance} />
               <ProvenanceBadge label={transport.option.fare_provenance} />
             </div>
           </div>
-          <p className="mt-2 text-sm font-medium text-emerald-300">{transport.option.label}</p>
-          <p className="mt-1 text-xs text-slate-400">{transport.rationale}</p>
-          <p className="mt-2 font-mono text-sm text-slate-100">
+          <p className="mt-2 text-sm font-semibold text-[#D9B115]">{transport.option.label}</p>
+          <p className="mt-1 text-xs text-[#747E88]">{transport.rationale}</p>
+          <p className="mt-3 font-mono text-sm font-bold text-[#38424D]">
             Round-trip group estimate: INR {transport.option.round_trip_group_fare_inr}
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-semibold text-white">Hotel Selection</h3>
+        <div className="print-break-inside-avoid rounded-2xl border border-slate-100 bg-white p-6 shadow-traveland-card">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-base font-bold text-[#38424D]">Hotel Selection</h3>
             <ProvenanceBadge label={hotel.provenance} />
           </div>
-          <p className="mt-2 text-sm font-medium text-emerald-300">
+          <p className="mt-2 text-sm font-semibold text-[#D9B115]">
             {hotel.name} ({hotel.neighborhood})
           </p>
-          <p className="mt-1 text-xs text-slate-400">{hotel.rationale}</p>
-          <p className="mt-2 font-mono text-sm text-slate-100">
+          <p className="mt-1 text-xs text-[#747E88]">{hotel.rationale}</p>
+          <p className="mt-3 font-mono text-sm font-bold text-[#38424D]">
             INR {hotel.nightly_rate_inr}/night × {hotel.rooms_required} room(s) × {hotel.nights}{" "}
             night(s) = INR {hotel.total_hotel_inr}
           </p>
         </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
-        <div className="flex items-center justify-between">
-          <h3 className="text-base font-semibold text-white">Budget Summary (INR Decimal)</h3>
-          <ProvenanceBadge label={budget.provenance} />
-        </div>
-        <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-          <div>
-            <dt className="text-xs text-slate-400">Transport</dt>
-            <dd className="font-mono text-slate-100">INR {budget.breakdown.transport_inr}</dd>
-          </div>
-          <div>
-            <dt className="text-xs text-slate-400">Hotel</dt>
-            <dd className="font-mono text-slate-100">INR {budget.breakdown.hotel_inr}</dd>
-          </div>
-          <div>
-            <dt className="text-xs text-slate-400">Food &amp; Local Transit</dt>
-            <dd className="font-mono text-slate-100">
-              INR {budget.breakdown.food_inr} + {budget.breakdown.local_transit_inr}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-slate-400">Estimated Total</dt>
-            <dd className="font-mono font-semibold text-emerald-300">
-              INR {budget.estimated_minimum_total_inr}
-            </dd>
-          </div>
-        </dl>
-      </div>
+      <BudgetBreakdownChart
+        budget={budget}
+        entryFeesInr={itinerary.total_entry_fees_inr}
+      />
 
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
-        <h3 className="text-base font-semibold text-white">Day-by-Day Itinerary</h3>
+      <TripMap hotel={hotel} itinerary={itinerary} />
+
+      <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-traveland-card">
+        <h3 className="text-lg font-bold text-[#38424D]">Day-by-Day Itinerary</h3>
         <div className="mt-4 space-y-4">
-          {itinerary.days.map((day) => (
-            <div
-              key={day.day_number}
-              className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"
-            >
-              <h4 className="text-sm font-semibold text-emerald-300">
-                Day {day.day_number} · {day.trip_date} ({day.weekday})
-              </h4>
-              <ul className="mt-2 space-y-2">
-                {day.slots.map((slot) => (
-                  <li
-                    key={`${day.day_number}-${slot.attraction_record_id}`}
-                    className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300"
-                  >
-                    <span>
-                      <strong className="text-slate-100">
-                        {slot.start_hour}:00–{slot.end_hour}:00
-                      </strong>{" "}
-                      {slot.name} ({slot.neighborhood})
-                    </span>
-                    <span className="flex items-center gap-2 font-mono">
-                      INR {slot.group_entry_fee_inr}
-                      <ProvenanceBadge label={slot.provenance} />
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+          {itinerary.days.map((day) => {
+            const isEditing = editingDay === day.day_number;
+            return (
+              <div
+                key={day.day_number}
+                className="print-break-inside-avoid rounded-xl border border-slate-200 bg-[#F9FAFB] p-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-sm font-bold text-[#38424D]">
+                    Day {day.day_number} · {day.trip_date} ({day.weekday})
+                  </h4>
+
+                  <div className="no-print flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        isEditing ? setEditingDay(null) : startEditingDay(day)
+                      }
+                      className="inline-flex items-center gap-1 rounded-full border border-[#DBDBDB] bg-white px-3 py-1 text-xs font-semibold text-[#38424D] transition hover:border-[#EEC41E]"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      {isEditing ? "Cancel" : "Edit Day"}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Regenerate Day ${day.day_number}`}
+                      disabled={regenerateDay.isPending}
+                      onClick={() => handleRegenerateDay(day.day_number)}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#38424D] px-3 py-1 text-xs font-semibold text-white transition hover:bg-[#EEC41E] hover:text-[#38424D] disabled:opacity-50"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      Regenerate Day
+                    </button>
+                  </div>
+                </div>
+
+                {isEditing ? (
+                  <div className="mt-3 space-y-3 rounded-xl border border-[#EEC41E] bg-white p-3">
+                    {draftSlots.map((slot, idx) => (
+                      <div
+                        key={idx}
+                        className="grid grid-cols-1 gap-2 sm:grid-cols-12"
+                      >
+                        <select
+                          aria-label={`Activity ${idx + 1} Attraction`}
+                          value={slot.attraction_record_id}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setDraftSlots((prev) =>
+                              prev.map((s, i) =>
+                                i === idx ? { ...s, attraction_record_id: val } : s
+                              )
+                            );
+                          }}
+                          className="rounded-full border border-[#DBDBDB] px-3 py-1.5 text-xs text-[#38424D] sm:col-span-5"
+                        >
+                          {(attractionsQuery.data ?? []).map((attr) => (
+                            <option key={attr.record_id} value={attr.record_id}>
+                              {attr.name} (₹{attr.entry_fee_inr})
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          min={6}
+                          max={21}
+                          value={slot.start_hour}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setDraftSlots((prev) =>
+                              prev.map((s, i) => (i === idx ? { ...s, start_hour: val } : s))
+                            );
+                          }}
+                          className="rounded-full border border-[#DBDBDB] px-3 py-1.5 text-xs text-[#38424D] sm:col-span-2"
+                        />
+                        <input
+                          type="number"
+                          min={7}
+                          max={22}
+                          value={slot.end_hour}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setDraftSlots((prev) =>
+                              prev.map((s, i) => (i === idx ? { ...s, end_hour: val } : s))
+                            );
+                          }}
+                          className="rounded-full border border-[#DBDBDB] px-3 py-1.5 text-xs text-[#38424D] sm:col-span-2"
+                        />
+                        <input
+                          type="text"
+                          value={slot.activity_note}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setDraftSlots((prev) =>
+                              prev.map((s, i) => (i === idx ? { ...s, activity_note: val } : s))
+                            );
+                          }}
+                          className="rounded-full border border-[#DBDBDB] px-3 py-1.5 text-xs text-[#38424D] sm:col-span-3"
+                        />
+                      </div>
+                    ))}
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        disabled={updateActivities.isPending}
+                        onClick={() => handleSaveDay(day.day_number)}
+                        className="rounded-full bg-[#EEC41E] px-4 py-1.5 text-xs font-semibold text-[#38424D] hover:bg-[#D9B115]"
+                      >
+                        Save Day Changes
+                      </button>
+                    </div>
+                  </div>
+                ) : day.slots.length === 0 ? (
+                  <p className="mt-2 text-xs text-[#747E88]">
+                    No activities scheduled on this day.
+                  </p>
+                ) : (
+                  <ul className="mt-3 space-y-2">
+                    {day.slots.map((slot) => (
+                      <li
+                        key={`${day.day_number}-${slot.attraction_record_id}`}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3.5 py-2.5 text-xs shadow-xs"
+                      >
+                        <div>
+                          <span className="font-mono font-semibold text-[#38424D]">
+                            {slot.start_hour}:00–{slot.end_hour}:00
+                          </span>{" "}
+                          <span className="font-semibold text-[#38424D]">{slot.name}</span>{" "}
+                          <span className="text-[#747E88]">({slot.neighborhood})</span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-semibold text-[#38424D]">
+                            INR {slot.group_entry_fee_inr}
+                          </span>
+                          <ProvenanceBadge label={slot.provenance} />
+                          <button
+                            type="button"
+                            aria-label={`Remove ${slot.name}`}
+                            disabled={updateActivities.isPending}
+                            onClick={() => handleRemoveSlot(day, slot.attraction_record_id)}
+                            className="no-print inline-flex items-center rounded-full p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
     </section>
