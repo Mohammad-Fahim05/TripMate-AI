@@ -78,3 +78,38 @@ def test_sqlite_backup_helper_creates_valid_snapshot_and_prunes(tmp_path: Path) 
     remaining = list(backup_dir.glob("tripmate-*.db"))
     assert len(remaining) == 2
     assert out_file in remaining
+
+
+def test_production_hardening_docker_nginx_caddy_and_ci() -> None:
+    """Verify unprivileged Nginx, caching, log rotation, Caddy TLS, prod compose & gitleaks."""
+    dockerfile = (ROOT_DIR / "frontend" / "Dockerfile").read_text(encoding="utf-8")
+    assert "nginxinc/nginx-unprivileged:alpine" in dockerfile
+    assert "USER nginx" in dockerfile
+    assert "EXPOSE 8080" in dockerfile
+
+    nginx_conf = (ROOT_DIR / "frontend" / "nginx.conf").read_text(encoding="utf-8")
+    assert "listen 8080;" in nginx_conf
+    assert "gzip on;" in nginx_conf
+    assert "max-age=31536000, immutable" in nginx_conf
+    assert "no-cache" in nginx_conf
+
+    caddyfile = (ROOT_DIR / "Caddyfile").read_text(encoding="utf-8")
+    assert "Strict-Transport-Security" in caddyfile
+    assert "redir https://{host}{uri} permanent" in caddyfile
+    assert "reverse_proxy frontend:8080" in caddyfile
+
+    compose = (ROOT_DIR / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "${FRONTEND_PORT:-3000}:8080" in compose
+    assert 'driver: "json-file"' in compose
+    assert 'max-size: "10m"' in compose
+    assert 'max-file: "3"' in compose
+
+    prod_compose = (ROOT_DIR / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    assert "caddy:" in prod_compose
+    assert "sqlite-backup:" in prod_compose
+    assert "backup_sqlite.py" in prod_compose
+    assert "86400" in prod_compose
+
+    ci_yml = (ROOT_DIR / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "fetch-depth: 0" in ci_yml
+    assert "gitleaks/gitleaks-action" in ci_yml

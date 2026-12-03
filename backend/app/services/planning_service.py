@@ -71,16 +71,16 @@ def run_planning_job(
     daily_tracker: DailyTokenTracker | None = None,
 ) -> None:
     """Execute the 4-agent LangGraph pipeline and persist events and final TripPlanModel."""
-    db = session_factory()
-    try:
-        job = db.query(PlanningJobModel).filter(PlanningJobModel.id == job_id).one()
+    with session_factory() as init_db:
+        job = init_db.query(PlanningJobModel).filter(PlanningJobModel.id == job_id).one()
         job.status = "running"
         job.started_at = utc_now()
         job.current_step = "transport_and_hotel"
         job.progress_percent = 15
         job.updated_at = utc_now()
-        db.commit()
+        init_db.commit()
 
+    try:
         event_lock = threading.Lock()
 
         def record_event(
@@ -139,51 +139,52 @@ def run_planning_job(
             on_event=record_event,
         )
 
-        now = utc_now()
-        plan_id = str(uuid.uuid4())
-        plan_row = TripPlanModel(
-            id=plan_id,
-            session_id=session_id,
-            job_id=job_id,
-            origin_city_id=final_plan.origin_city_id,
-            destination_city_id=final_plan.destination_city_id,
-            start_date=final_plan.start_date.isoformat(),
-            end_date=final_plan.end_date.isoformat(),
-            num_travelers=final_plan.num_travelers,
-            itinerary_json=final_plan.model_dump_json(),
-            budget_summary_json=final_plan.budget_summary.model_dump_json(),
-            provenance=final_plan.budget_summary.provenance,
-            created_at=now,
-        )
-        db.add(plan_row)
+        with session_factory() as finish_db:
+            now = utc_now()
+            plan_id = str(uuid.uuid4())
+            plan_row = TripPlanModel(
+                id=plan_id,
+                session_id=session_id,
+                job_id=job_id,
+                origin_city_id=final_plan.origin_city_id,
+                destination_city_id=final_plan.destination_city_id,
+                start_date=final_plan.start_date.isoformat(),
+                end_date=final_plan.end_date.isoformat(),
+                num_travelers=final_plan.num_travelers,
+                itinerary_json=final_plan.model_dump_json(),
+                budget_summary_json=final_plan.budget_summary.model_dump_json(),
+                provenance=final_plan.budget_summary.provenance,
+                created_at=now,
+            )
+            finish_db.add(plan_row)
 
-        job = db.query(PlanningJobModel).filter(PlanningJobModel.id == job_id).one()
-        job.status = "completed"
-        job.progress_percent = 100
-        job.current_step = "completed"
-        job.progress_metadata_json = json.dumps(
-            {
-                "plan_id": plan_id,
-                "token_usage": llm_client.get_token_usage(),
-            }
-        )
-        job.completed_at = now
-        job.updated_at = now
-        db.commit()
+            job = finish_db.query(PlanningJobModel).filter(PlanningJobModel.id == job_id).one()
+            job.status = "completed"
+            job.progress_percent = 100
+            job.current_step = "completed"
+            job.progress_metadata_json = json.dumps(
+                {
+                    "plan_id": plan_id,
+                    "token_usage": llm_client.get_token_usage(),
+                }
+            )
+            job.completed_at = now
+            job.updated_at = now
+            finish_db.commit()
     except Exception as exc:
         logger.exception("planning_job_failed", extra={"extra_fields": {"job_id": job_id}})
-        db.rollback()
-        failed_job = db.query(PlanningJobModel).filter(PlanningJobModel.id == job_id).one_or_none()
-        if failed_job is not None:
-            now = utc_now()
-            failed_job.status = "failed"
-            failed_job.current_step = "failed"
-            failed_job.error_message = str(exc)
-            failed_job.completed_at = now
-            failed_job.updated_at = now
-            db.commit()
-    finally:
-        db.close()
+        with session_factory() as fail_db:
+            failed_job = (
+                fail_db.query(PlanningJobModel).filter(PlanningJobModel.id == job_id).one_or_none()
+            )
+            if failed_job is not None:
+                now = utc_now()
+                failed_job.status = "failed"
+                failed_job.current_step = "failed"
+                failed_job.error_message = str(exc)
+                failed_job.completed_at = now
+                failed_job.updated_at = now
+                fail_db.commit()
 
 
 def _profile_from_plan(plan: FinalTripPlanPayload) -> TripProfile:

@@ -1,0 +1,80 @@
+# TripMate AI — Production Compose Override (TLS Proxy + Scheduled Daily SQLite Backups)
+# Validate / run with:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+
+services:
+  backend:
+    ports: !reset []
+    environment:
+      APP_ENV: production
+      ENVIRONMENT: production
+      COOKIE_SECURE: "true"
+      SESSION_COOKIE_SECURE: "true"
+      SECRET_KEY: ${SECRET_KEY:-}
+      MAX_DAILY_TOKENS: ${MAX_DAILY_TOKENS:-500000}
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  frontend:
+    ports: !reset []
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: tripmate-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      TRIPMATE_DOMAIN: ${TRIPMATE_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend:
+        condition: service_healthy
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  sqlite-backup:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-tripmate}/tripmate-ai-backend:${IMAGE_TAG:-latest}
+    container_name: tripmate-sqlite-backup
+    restart: unless-stopped
+    volumes:
+      - tripmate_sqlite:/data/db
+      - tripmate_backups:/data/backups
+    depends_on:
+      backend:
+        condition: service_healthy
+    entrypoint: ["sh", "-c"]
+    command:
+      - "while true; do python /app/scripts/backup_sqlite.py --db-path /data/db/tripmate.db --backup-dir /data/backups --keep 14 || true; sleep 86400; done"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  tripmate_backups:
+    name: tripmate_backups
+  caddy_data:
+    name: tripmate_caddy_data
+  caddy_config:
+    name: tripmate_caddy_config

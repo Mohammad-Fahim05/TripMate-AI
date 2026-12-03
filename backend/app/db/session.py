@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import Request
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 
 def _configure_sqlite_pragma(dbapi_connection: Any, _connection_record: Any) -> None:
@@ -24,14 +25,20 @@ def create_sqlite_engine(db_path: str) -> Engine:
     if db_path != ":memory:":
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         url = f"sqlite:///{db_path}"
+        engine = create_engine(
+            url,
+            connect_args={"check_same_thread": False, "timeout": 30.0},
+            poolclass=NullPool,
+            future=True,
+        )
     else:
         url = "sqlite:///:memory:"
+        engine = create_engine(
+            url,
+            connect_args={"check_same_thread": False},
+            future=True,
+        )
 
-    engine = create_engine(
-        url,
-        connect_args={"check_same_thread": False},
-        future=True,
-    )
     event.listen(engine, "connect", _configure_sqlite_pragma)
     return engine
 
