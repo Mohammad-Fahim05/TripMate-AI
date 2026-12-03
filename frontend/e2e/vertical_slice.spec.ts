@@ -110,16 +110,19 @@ test("Delhi to Jaipur trip, consumer UI copy, INR formatting, Technical Details 
     timeout: 15_000,
   });
 
-  // Verify 375px mobile viewport stacks cleanly without horizontal page overflow
-  await page.setViewportSize({ width: 375, height: 812 });
-  const hasHorizontalOverflow = await page.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth + 1
-  );
-  expect(hasHorizontalOverflow).toBe(false);
+  // Verify 360x800 mobile viewport stacks cleanly across form, chart, map & Session History drawer
+  await page.setViewportSize({ width: 360, height: 800 });
+  const checkNoHorizontalOverflow = async () =>
+    page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  expect(await checkNoHorizontalOverflow()).toBe(true);
+  await expect(page.getByRole("button", { name: "Plan Trip" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Trip Cost Estimate" })).toBeVisible();
+  await expect(page.getByRole("region", { name: /Interactive trip map showing/i })).toBeVisible();
 
   await page.getByRole("button", { name: /session history/i }).click();
   await expect(page.getByText(/Session Trip History/i)).toBeVisible();
   await expect(page.getByRole("button", { name: /Delhi → Jaipur/i })).toBeVisible();
+  expect(await checkNoHorizontalOverflow()).toBe(true);
 
   // Delete session data via UI -> clears history and confirms deletion
   await page.getByRole("button", { name: "Delete My Session Data" }).click();

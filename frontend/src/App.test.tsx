@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { JobProgressPanel } from "./components/JobProgressPanel";
 import { ProvenanceBadge } from "./components/ProvenanceBadge";
+import { computeJobPollingDelay } from "./hooks/useTripPlanner";
 import type { HealthResponse } from "./types/health";
 import type {
   DestinationSummary,
@@ -357,6 +358,160 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     expect(
       await screen.findByText(/please select both a start date and an end date/i)
     ).toBeInTheDocument();
+  });
+
+  it("applies exponential polling backoff and renders actionable error banners with Retry", async () => {
+    expect(computeJobPollingDelay(0, "pending")).toBe(500);
+    expect(computeJobPollingDelay(1, "running")).toBe(1000);
+    expect(computeJobPollingDelay(2, "running")).toBe(1500);
+    expect(computeJobPollingDelay(3, "running")).toBe(2000);
+    expect(computeJobPollingDelay(8, "running")).toBe(2000);
+    expect(computeJobPollingDelay(0, "completed")).toBe(false);
+    expect(computeJobPollingDelay(2, "failed")).toBe(false);
+
+    let mode: "offline" | "429" | "422" | "500" | "ok" = "offline";
+    let postAttempts = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? "GET";
+
+      if (url.endsWith("/api/v1/destinations")) {
+        return Promise.resolve(new Response(JSON.stringify(MOCK_DESTINATIONS), { status: 200 }));
+      }
+      if (url.endsWith("/api/v1/plans") && method === "GET") {
+        return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+      }
+      if (url.endsWith("/api/v1/sessions/current")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              session_id: "sess-err",
+              thread_id: "sess-err",
+              csrf_token: "csrf-err",
+              expires_at: "2026-12-04T05:00:00Z",
+              created_at: "2026-12-03T05:00:00Z",
+            }),
+            { status: 200 }
+          )
+        );
+      }
+      if (url.endsWith("/api/v1/plans") && method === "POST") {
+        postAttempts += 1;
+        if (mode === "offline") {
+          return Promise.reject(new TypeError("Failed to fetch"));
+        }
+        if (mode === "429") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                error: {
+                  code: "rate_limit_exceeded",
+                  message: "Too many requests from this IP address.",
+                  request_id: "req-429",
+                },
+              }),
+              { status: 429 }
+            )
+          );
+        }
+        if (mode === "422") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                error: {
+                  code: "request_parse_error",
+                  message: "start_date cannot be in the past",
+                  request_id: "req-422",
+                },
+              }),
+              { status: 422 }
+            )
+          );
+        }
+        if (mode === "500") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                error: {
+                  code: "internal_error",
+                  message: "Database busy during planning.",
+                  request_id: "req-500",
+                },
+              }),
+              { status: 500 }
+            )
+          );
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              job_id: "job-ok",
+              session_id: "sess-err",
+              status: "pending",
+              preliminary_budget: MOCK_PLAN_DETAIL.plan.budget_summary,
+            }),
+            { status: 202 }
+          )
+        );
+      }
+      if (url.endsWith("/api/v1/jobs/job-ok")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: "job-ok",
+              session_id: "sess-err",
+              status: "failed",
+              progress_percent: 50,
+              current_step: "failed",
+              plan_id: null,
+              progress_metadata: {},
+              revision_count: 0,
+              total_duration_ms: 10,
+              guardrail_audit: [],
+              error_message: "Planner execution timed out.",
+              events: [],
+              created_at: "2026-12-03T05:00:00Z",
+              updated_at: "2026-12-03T05:00:00Z",
+              started_at: "2026-12-03T05:00:00Z",
+              completed_at: "2026-12-03T05:00:00Z",
+            }),
+            { status: 200 }
+          )
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify(MOCK_HEALTH), { status: 200 }));
+    });
+
+    render(<App />);
+    await screen.findByRole("button", { name: "Select destination Jaipur" });
+
+    fireEvent.change(screen.getByLabelText("Start Date"), { target: { value: "2026-12-10" } });
+    fireEvent.change(screen.getByLabelText("End Date"), { target: { value: "2026-12-12" } });
+    fireEvent.click(screen.getByRole("button", { name: "Plan Trip" }));
+
+    expect(await screen.findByText("Backend Offline or Unreachable")).toBeInTheDocument();
+    const retryOffline = screen.getByRole("button", { name: "Retry" });
+
+    mode = "429";
+    fireEvent.click(retryOffline);
+    expect(await screen.findByText("Rate-Limit Cooldown")).toBeInTheDocument();
+    expect(screen.getByText(/Too many requests from this IP address/i)).toBeInTheDocument();
+
+    mode = "422";
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Invalid Trip Request (422)")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+
+    mode = "500";
+    fireEvent.click(screen.getByRole("button", { name: "Plan Trip" }));
+    expect(await screen.findByText("Server Error (500)")).toBeInTheDocument();
+
+    mode = "ok";
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Planner execution timed out.")).toBeInTheDocument();
+    expect(postAttempts).toBe(5);
   });
 
   it("displays low-budget warning with Continue Anyway toggle and restores session history", async () => {

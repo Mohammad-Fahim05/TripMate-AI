@@ -245,8 +245,8 @@ def test_itinerary_uniqueness_revision_and_long_trip_pacing(tmp_path: Path) -> N
         {
             "origin_city": "Delhi",
             "destination_city": "Jaipur",
-            "start_date": "2026-12-01",
-            "end_date": "2026-12-19",
+            "start_date": "2026-12-05",
+            "end_date": "2026-12-23",
             "num_travelers": 2,
             "total_budget_inr": "150000",
         },

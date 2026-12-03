@@ -105,11 +105,14 @@ def parse_trip_request(payload: Mapping[str, Any], catalog: TripCatalog) -> Trip
         else None
     )
 
+    if start_date is not None and start_date < date.today():
+        invalid["start_date"] = "start_date cannot be in the past"
+
     if start_date is not None and end_date is not None:
         if end_date <= start_date:
             invalid["end_date"] = "end_date must be strictly after start_date"
-        elif (end_date - start_date).days > 60:
-            invalid["end_date"] = "trip duration cannot exceed 60 nights"
+        elif (end_date - start_date).days > 30:
+            invalid["end_date"] = "trip duration cannot exceed 30 nights"
 
     num_travelers: int | None = None
     if "num_travelers" not in missing:

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import {
   applyBudgetLever,
   deleteCurrentSession,
@@ -54,17 +55,34 @@ export function useSubmitTripPlan() {
   });
 }
 
+const POLLING_BACKOFF_STEPS_MS = [500, 1000, 1500, 2000] as const;
+
+/** Exponential job polling backoff: 500 -> 1000 -> 1500 -> 2000ms cap, stopping on terminal status. */
+export function computeJobPollingDelay(pollAttempt: number, status?: string): number | false {
+  if (status === "completed" || status === "failed") {
+    return false;
+  }
+  const index = Math.min(Math.max(0, pollAttempt), POLLING_BACKOFF_STEPS_MS.length - 1);
+  return POLLING_BACKOFF_STEPS_MS[index];
+}
+
 export function useJobPolling(jobId: string | null) {
+  const pollAttemptRef = useRef(0);
+
+  useEffect(() => {
+    pollAttemptRef.current = 0;
+  }, [jobId]);
+
   return useQuery<PlanningJobResponse, Error>({
     queryKey: ["planning-job", jobId],
     queryFn: () => fetchJobStatus(jobId ?? ""),
     enabled: Boolean(jobId),
     refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      if (status === "completed" || status === "failed") {
-        return false;
+      const delay = computeJobPollingDelay(pollAttemptRef.current, query.state.data?.status);
+      if (delay !== false) {
+        pollAttemptRef.current += 1;
       }
-      return 350;
+      return delay;
     },
     retry: false,
   });

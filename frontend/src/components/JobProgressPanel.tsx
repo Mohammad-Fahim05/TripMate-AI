@@ -1,6 +1,7 @@
 import { CheckCircle2, ChevronDown, Clock, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import type { PlanningJobResponse } from "../types/trip";
+import { formatUserFriendlyError } from "../utils/errors";
 
 const HUMAN_STEP_LABELS: Record<string, string> = {
   queued: "Preparing your trip request...",
@@ -39,8 +40,45 @@ function getHeaderBadgeText(status: string): string {
   return "Planning Your Trip";
 }
 
-export function JobProgressPanel({ job }: { job: PlanningJobResponse }) {
+interface JobProgressPanelProps {
+  job?: PlanningJobResponse;
+  error?: Error | null;
+  onRetry?: () => void;
+}
+
+export function JobProgressPanel({ job, error = null, onRetry }: JobProgressPanelProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
+
+  if (!job && error) {
+    const friendly = formatUserFriendlyError(error);
+    return (
+      <section
+        aria-label="Trip Planning Error"
+        role="alert"
+        className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-300 bg-rose-50 p-5 text-xs text-rose-900 shadow-traveland-card"
+      >
+        <div>
+          <h3 className="text-sm font-bold">{friendly.title}</h3>
+          <p className="mt-1 text-rose-800">{friendly.message}</p>
+        </div>
+        {friendly.retryable && onRetry ? (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="rounded-full bg-[#38424D] px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-[#EEC41E] hover:text-[#38424D] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
+          >
+            Retry
+          </button>
+        ) : null}
+      </section>
+    );
+  }
+
+  if (!job) {
+    return null;
+  }
+
+  const pollingErrorBanner = error ? formatUserFriendlyError(error) : null;
 
   return (
     <section
@@ -91,10 +129,31 @@ export function JobProgressPanel({ job }: { job: PlanningJobResponse }) {
         })}
       </ul>
 
-      {job.error_message ? (
-        <p role="alert" className="mt-3 text-xs font-medium text-rose-700">
-          {job.error_message}
-        </p>
+      {job.error_message || pollingErrorBanner ? (
+        <div
+          role="alert"
+          className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900"
+        >
+          <div>
+            {pollingErrorBanner ? (
+              <>
+                <p className="font-bold">{pollingErrorBanner.title}</p>
+                <p className="mt-0.5 text-rose-800">{pollingErrorBanner.message}</p>
+              </>
+            ) : (
+              <p className="font-medium text-rose-800">{job.error_message}</p>
+            )}
+          </div>
+          {onRetry ? (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="rounded-full bg-[#38424D] px-3.5 py-1.5 font-semibold text-white transition hover:bg-[#EEC41E] hover:text-[#38424D] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
+            >
+              Retry
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       <div className="mt-4 border-t border-slate-100 pt-3">

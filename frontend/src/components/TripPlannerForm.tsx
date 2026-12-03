@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ApiClientError } from "../services/api";
 import type { BudgetSummary, DestinationSummary, TripPlanCreateRequest } from "../types/trip";
 import { formatInr } from "../utils/currency";
+import { formatUserFriendlyError } from "../utils/errors";
 
 type TransportMode = "train" | "bus" | "cab" | "flight";
 const ALL_MODES: readonly TransportMode[] = ["train", "bus", "cab", "flight"];
@@ -52,6 +53,8 @@ export function TripPlannerForm({
   const [inlineError, setInlineError] = useState<string | null>(null);
 
   const insufficientBudget = extractInsufficientBudget(submitError);
+  const friendlySubmitError =
+    submitError && !insufficientBudget ? formatUserFriendlyError(submitError) : null;
 
   function toggleMode(mode: TransportMode) {
     setAllowedModes((prev) => {
@@ -318,12 +321,25 @@ export function TripPlannerForm({
             </div>
           </div>
         </div>
-      ) : submitError ? (
+      ) : friendlySubmitError ? (
         <div
           role="alert"
-          className="mt-4 rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800"
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-900"
         >
-          {submitError.message}
+          <div>
+            <p className="font-bold">{friendlySubmitError.title}</p>
+            <p className="mt-0.5 text-rose-800">{friendlySubmitError.message}</p>
+          </div>
+          {friendlySubmitError.retryable ? (
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => onSubmit(buildPayload(continueAnyway))}
+              className="rounded-full bg-[#38424D] px-3.5 py-1.5 font-semibold text-white transition hover:bg-[#EEC41E] hover:text-[#38424D] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none disabled:opacity-50"
+            >
+              Retry
+            </button>
+          ) : null}
         </div>
       ) : null}
 

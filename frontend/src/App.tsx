@@ -149,9 +149,21 @@ export function AppShell() {
       />
 
       {/* Active Job Progress & Validated Plan Output */}
-      {jobQuery.data || planQuery.data ? (
+      {jobQuery.data || jobQuery.error || planQuery.data ? (
         <section id="trip-results" className="mx-auto max-w-6xl space-y-6 px-4 py-12 sm:px-6">
-          {jobQuery.data ? <JobProgressPanel job={jobQuery.data} /> : null}
+          {jobQuery.data || jobQuery.error ? (
+            <JobProgressPanel
+              job={jobQuery.data}
+              error={jobQuery.error}
+              onRetry={() => {
+                if (jobQuery.error) {
+                  void jobQuery.refetch();
+                } else {
+                  submitMutation.reset();
+                }
+              }}
+            />
+          ) : null}
           {planQuery.data ? <TripPlanResult detail={planQuery.data} /> : null}
         </section>
       ) : null}
