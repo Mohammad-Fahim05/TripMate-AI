@@ -121,8 +121,8 @@ jobs:
             if [ -f .current_image_tag ]; then cp .current_image_tag .previous_image_tag; fi
             docker exec tripmate-backend python /app/scripts/backup_sqlite.py --db-path /data/db/tripmate.db --backup-dir /data/backups 2>/dev/null || ./scripts/backup_sqlite.sh || true
             echo '${GHCR_TOKEN}' | docker login ghcr.io -u '${REPO_OWNER}' --password-stdin
-            GITHUB_REPOSITORY_OWNER='${REPO_OWNER}' IMAGE_TAG='${IMAGE_TAG}' docker compose pull
-            GITHUB_REPOSITORY_OWNER='${REPO_OWNER}' IMAGE_TAG='${IMAGE_TAG}' docker compose up -d
+            IMAGE_OWNER='${REPO_OWNER}' IMAGE_TAG='${IMAGE_TAG}' docker compose pull
+            IMAGE_OWNER='${REPO_OWNER}' IMAGE_TAG='${IMAGE_TAG}' docker compose up -d
             echo '${IMAGE_TAG}' > .current_image_tag
           "
 
@@ -147,7 +147,7 @@ jobs:
             cd '${DEPLOY_PATH}'
             if [ -f .previous_image_tag ]; then
               PREV_TAG=\$(cat .previous_image_tag)
-              GITHUB_REPOSITORY_OWNER='${REPO_OWNER}' IMAGE_TAG=\"\${PREV_TAG}\" docker compose up -d
+              IMAGE_OWNER='${REPO_OWNER}' IMAGE_TAG=\"\${PREV_TAG}\" docker compose up -d
               echo \"\${PREV_TAG}\" > .current_image_tag
               echo \"Rolled back Staging to \${PREV_TAG}\"
             fi
@@ -200,8 +200,8 @@ jobs:
             if [ -f .current_image_tag ]; then cp .current_image_tag .previous_image_tag; fi
             ./scripts/backup_sqlite.sh || true
             echo '${GHCR_TOKEN}' | docker login ghcr.io -u '${REPO_OWNER}' --password-stdin
-            GITHUB_REPOSITORY_OWNER='${REPO_OWNER}' IMAGE_TAG='${IMAGE_TAG}' docker compose pull
-            GITHUB_REPOSITORY_OWNER='${REPO_OWNER}' IMAGE_TAG='${IMAGE_TAG}' docker compose up -d
+            IMAGE_OWNER='${REPO_OWNER}' IMAGE_TAG='${IMAGE_TAG}' docker compose pull
+            IMAGE_OWNER='${REPO_OWNER}' IMAGE_TAG='${IMAGE_TAG}' docker compose up -d
             echo '${IMAGE_TAG}' > .current_image_tag
           "
 
@@ -225,7 +225,7 @@ jobs:
             cd '${DEPLOY_PATH}'
             if [ -f .previous_image_tag ]; then
               PREV_TAG=\$(cat .previous_image_tag)
-              GITHUB_REPOSITORY_OWNER='${REPO_OWNER}' IMAGE_TAG=\"\${PREV_TAG}\" docker compose up -d
+              IMAGE_OWNER='${REPO_OWNER}' IMAGE_TAG=\"\${PREV_TAG}\" docker compose up -d
               echo \"\${PREV_TAG}\" > .current_image_tag
               echo \"Rolled back Production to \${PREV_TAG}\"
             fi

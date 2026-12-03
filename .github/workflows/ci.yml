@@ -112,28 +112,28 @@ jobs:
           docker build -t tripmate-backend:scan -f backend/Dockerfile .
           docker build -t tripmate-frontend:scan -f frontend/Dockerfile ./frontend
 
+      - name: Install Trivy CLI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wget gnupg lsb-release
+          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | sudo gpg --dearmor -o /usr/share/keyrings/trivy.gpg
+          echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb $(lsb_release -sc) main" | sudo tee /etc/apt/sources.list.d/trivy.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y trivy
+
       - name: Trivy scan backend image
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          image-ref: tripmate-backend:scan
-          format: table
-          exit-code: "1"
-          ignore-unfixed: true
-          severity: HIGH,CRITICAL
+        run: trivy image --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL tripmate-backend:scan
 
       - name: Trivy scan frontend image
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          image-ref: tripmate-frontend:scan
-          format: table
-          exit-code: "1"
-          ignore-unfixed: true
-          severity: HIGH,CRITICAL
+        run: trivy image --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL tripmate-frontend:scan
 
   docker-smoke:
     name: Docker Compose Build & End-to-End Smoke Test
     runs-on: ubuntu-latest
     needs: [backend, frontend]
+    env:
+      IMAGE_OWNER: tripmate
+      GITHUB_REPOSITORY_OWNER: tripmate
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

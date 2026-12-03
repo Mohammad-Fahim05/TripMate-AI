@@ -6,7 +6,7 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-tripmate}/tripmate-ai-backend:${IMAGE_TAG:-latest}
+    image: ghcr.io/${IMAGE_OWNER:-tripmate}/tripmate-ai-backend:${IMAGE_TAG:-latest}
     container_name: tripmate-backend
     restart: unless-stopped
     ports:
@@ -53,7 +53,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-tripmate}/tripmate-ai-frontend:${IMAGE_TAG:-latest}
+    image: ghcr.io/${IMAGE_OWNER:-tripmate}/tripmate-ai-frontend:${IMAGE_TAG:-latest}
     container_name: tripmate-frontend
     restart: unless-stopped
     ports:
