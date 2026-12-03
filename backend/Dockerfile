@@ -8,7 +8,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /build
 
-RUN python -m venv /opt/venv
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && /usr/local/bin/python -m pip install --no-cache-dir --upgrade pip "setuptools>=78.1.1" wheel \
+    && python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 COPY backend/pyproject.toml /build/backend/pyproject.toml
@@ -16,7 +20,7 @@ COPY backend/app /build/backend/app
 COPY backend/alembic.ini /build/backend/alembic.ini
 COPY backend/alembic /build/backend/alembic
 
-RUN pip install --upgrade pip \
+RUN pip install --upgrade pip "setuptools>=78.1.1" wheel \
     && pip install /build/backend
 
 
@@ -29,11 +33,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     DATA_DIR="/app/data" \
     DB_PATH="/data/db/tripmate.db"
 
-RUN groupadd --system tripmate \
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && /usr/local/bin/python -m pip install --no-cache-dir --upgrade pip "setuptools>=78.1.1" wheel \
+    && groupadd --system tripmate \
     && useradd --system --gid tripmate --create-home --home-dir /home/tripmate tripmate \
     && mkdir -p /app/backend /app/data /app/storage /data/db /data/backups
 
 COPY --from=builder /opt/venv /opt/venv
+RUN /opt/venv/bin/python -m pip install --no-cache-dir --upgrade pip "setuptools>=78.1.1" wheel
 COPY backend/pyproject.toml /app/backend/pyproject.toml
 COPY backend/alembic.ini /app/backend/alembic.ini
 COPY backend/alembic /app/backend/alembic
