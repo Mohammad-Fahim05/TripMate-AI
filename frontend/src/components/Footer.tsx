@@ -18,9 +18,15 @@ export function Footer() {
           </div>
         </div>
 
-        <p className="text-xs text-slate-300">
-          Map &amp; place data © OpenStreetMap contributors · Prices shown are estimates.
-        </p>
+        <div className="max-w-lg text-xs leading-relaxed text-slate-300 sm:text-right">
+          <p>
+            Map &amp; place data © OpenStreetMap contributors · Prices shown are estimates.
+          </p>
+          <p className="mt-1 text-[11px] text-slate-300">
+            Session data is stored anonymously via browser cookie and can be deleted anytime. When
+            live AI providers are enabled, trip notes are processed to generate itineraries.
+          </p>
+        </div>
       </div>
     </footer>
   );

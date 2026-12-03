@@ -77,6 +77,25 @@ def get_current_session(
     return session_row
 
 
+def delete_session_and_data(db: Session, session_row: SessionModel) -> None:
+    """Permanently delete a session and all its plans, agent events, and planning jobs."""
+    session_id = session_row.id
+    db.query(TripPlanModel).filter(TripPlanModel.session_id == session_id).delete(
+        synchronize_session=False
+    )
+    db.query(AgentEventModel).filter(AgentEventModel.session_id == session_id).delete(
+        synchronize_session=False
+    )
+    db.query(PlanningJobModel).filter(PlanningJobModel.session_id == session_id).delete(
+        synchronize_session=False
+    )
+    db.query(SessionModel).filter(SessionModel.id == session_id).delete(
+        synchronize_session=False
+    )
+    db.commit()
+    logger.info("session_data_deleted", extra={"extra_fields": {"session_id": session_id}})
+
+
 def get_owned_job(db: Session, job_id: str, session_id: str) -> PlanningJobModel:
     """Fetch a planning job and enforce strict cross-session ownership."""
     job = db.query(PlanningJobModel).filter(PlanningJobModel.id == job_id).one_or_none()

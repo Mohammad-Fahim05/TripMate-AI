@@ -19,6 +19,9 @@ test("Delhi to Jaipur trip, consumer UI copy, INR formatting, Technical Details 
   await expect(
     page.getByText("Map & place data © OpenStreetMap contributors · Prices shown are estimates.")
   ).toBeVisible();
+  await expect(
+    page.getByText(/Session data is stored anonymously via browser cookie and can be deleted anytime/i)
+  ).toBeVisible();
 
   // Fill required trip inputs
   const originSelect = page.getByLabel("Origin City");
@@ -46,8 +49,11 @@ test("Delhi to Jaipur trip, consumer UI copy, INR formatting, Technical Details 
   await expect(techToggle).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByText(/Total time:/i)).toBeVisible();
 
-  // Validated result checks: Trip Cost Estimate, INR formatting, foreign fee note, provenance & accessible map
+  // Validated result checks: Disclaimer banner, Trip Cost Estimate, INR formatting, foreign fee note, provenance & accessible map
   await expect(page.getByRole("heading", { name: /Delhi → Jaipur/i })).toBeVisible();
+  await expect(
+    page.getByText("Estimates only — verify fares, schedules, and entry fees before booking.")
+  ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Trip Cost Estimate" })).toBeVisible();
   await expect(
     page.getByText(/Based on typical local rates · Reviewed Dec 2026/i)
@@ -114,4 +120,13 @@ test("Delhi to Jaipur trip, consumer UI copy, INR formatting, Technical Details 
   await page.getByRole("button", { name: /session history/i }).click();
   await expect(page.getByText(/Session Trip History/i)).toBeVisible();
   await expect(page.getByRole("button", { name: /Delhi → Jaipur/i })).toBeVisible();
+
+  // Delete session data via UI -> clears history and confirms deletion
+  await page.getByRole("button", { name: "Delete My Session Data" }).click();
+  await page.getByRole("button", { name: "Confirm Delete" }).click();
+  await expect(
+    page.getByText("Your session data has been permanently deleted.")
+  ).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("button", { name: /close session history/i }).click();
+  await expect(page.getByRole("heading", { name: /Delhi → Jaipur/i })).toHaveCount(0);
 });

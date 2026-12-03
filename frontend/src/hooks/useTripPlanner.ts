@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   applyBudgetLever,
+  deleteCurrentSession,
   fetchCityAttractions,
   fetchDestinations,
   fetchJobStatus,
@@ -127,6 +128,18 @@ export function useApplyBudgetLever() {
     onSuccess: (updated) => {
       queryClient.setQueryData(["trip-plan", updated.id], updated);
       void queryClient.invalidateQueries({ queryKey: ["session-plans"] });
+    },
+  });
+}
+
+export function useDeleteCurrentSession() {
+  const queryClient = useQueryClient();
+  return useMutation<void, Error, void>({
+    mutationFn: () => deleteCurrentSession(),
+    onSuccess: () => {
+      queryClient.setQueryData(["session-plans"], []);
+      queryClient.removeQueries({ queryKey: ["trip-plan"] });
+      queryClient.removeQueries({ queryKey: ["planning-job"] });
     },
   });
 }

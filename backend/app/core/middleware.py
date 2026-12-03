@@ -11,7 +11,8 @@ from starlette.types import ASGIApp
 
 from app.core.config import Settings
 from app.core.logging import request_id_ctx
-from app.core.security import SlidingWindowRateLimiter, constant_time_equals, hash_session_token
+from app.core.rate_limit import SlidingWindowRateLimiter, extract_client_ip
+from app.core.security import constant_time_equals, hash_session_token
 from app.models.entities import SessionModel
 
 logger = logging.getLogger("tripmate.http")
@@ -189,7 +190,7 @@ class CSRFMiddleware(BaseHTTPMiddleware):
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
-    """Enforce per-session (or per-IP fallback) request rate limits."""
+    """Enforce per-session and per-IP creation request rate limits."""
 
     def __init__(self, app: ASGIApp, settings: Settings) -> None:
         super().__init__(app)
@@ -200,6 +201,27 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         request_id: str | None = getattr(request.state, "request_id", None)
+        client_ip = extract_client_ip(request)
+
+        # Enforce IP-level limit on session/plan creation so new cookies cannot bypass limits
+        ip_limiter: SlidingWindowRateLimiter | None = getattr(
+            request.app.state, "ip_rate_limiter", None
+        )
+        if (
+            ip_limiter is not None
+            and request.method == "POST"
+            and request.url.path in {"/api/v1/sessions", "/api/v1/plans"}
+        ):
+            ip_allowed, ip_retry_after = ip_limiter.allow(f"ip:{client_ip}")
+            if not ip_allowed:
+                return _json_security_error(
+                    status_code=429,
+                    code="rate_limit_exceeded",
+                    message="Too many requests from this IP address. Please retry shortly.",
+                    request_id=request_id,
+                    headers={"Retry-After": str(ip_retry_after)},
+                )
+
         limiter: SlidingWindowRateLimiter | None = getattr(request.app.state, "rate_limiter", None)
         if limiter is None:
             return await call_next(request)
@@ -208,8 +230,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if raw_session:
             rate_key = f"session:{hash_session_token(raw_session)}"
         else:
-            client_host = request.client.host if request.client else "unknown"
-            rate_key = f"ip:{client_host}"
+            rate_key = f"ip:{client_ip}"
 
         allowed, retry_after = limiter.allow(rate_key)
         if not allowed:

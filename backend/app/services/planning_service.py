@@ -13,7 +13,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agents.graph import compute_final_budget_summary, execute_trip_planning_graph
-from app.agents.llm_provider import FakeScenario, build_llm_client
+from app.agents.llm_provider import DailyTokenTracker, FakeScenario, build_llm_client
 from app.core.config import Settings
 from app.core.decimal_utils import quantize_inr
 from app.db.checkpointer import CheckpointerManager
@@ -68,6 +68,7 @@ def run_planning_job(
     transport_provider: TransportProvider,
     checkpointer_manager: CheckpointerManager,
     fake_scenario: FakeScenario = "valid",
+    daily_tracker: DailyTokenTracker | None = None,
 ) -> None:
     """Execute the 4-agent LangGraph pipeline and persist events and final TripPlanModel."""
     db = session_factory()
@@ -116,7 +117,13 @@ def run_planning_job(
                 current_job.updated_at = now
                 event_db.commit()
 
-        llm_client = build_llm_client(settings, fake_scenario=fake_scenario)
+        tracker = daily_tracker or DailyTokenTracker(
+            max_daily_tokens=settings.max_daily_tokens,
+            session_factory=session_factory,
+        )
+        llm_client = build_llm_client(
+            settings, fake_scenario=fake_scenario, daily_tracker=tracker
+        )
         final_plan, _events = execute_trip_planning_graph(
             session_id=session_id,
             job_id=job_id,

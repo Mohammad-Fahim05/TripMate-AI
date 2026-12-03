@@ -291,3 +291,29 @@ export async function applyBudgetLever(
   }
   return (await response.json()) as TripPlanDetailResponse;
 }
+
+export async function deleteCurrentSession(): Promise<void> {
+  const currentRes = await fetch(`${API_BASE_URL}/api/v1/sessions/current`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    credentials: "include",
+  });
+  if (currentRes.status === 401) {
+    return;
+  }
+  if (!currentRes.ok) {
+    return parseErrorResponse(currentRes, "Failed to inspect active session.");
+  }
+  const session = (await currentRes.json()) as SessionInfoResponse;
+  const response = await fetch(`${API_BASE_URL}/api/v1/sessions/current`, {
+    method: "DELETE",
+    headers: {
+      Accept: "application/json",
+      "X-CSRF-Token": session.csrf_token,
+    },
+    credentials: "include",
+  });
+  if (!response.ok && response.status !== 204) {
+    return parseErrorResponse(response, "Failed to delete session data.");
+  }
+}

@@ -162,6 +162,7 @@ def create_trip_plan(
         transport_provider=request.app.state.transport_provider,
         checkpointer_manager=request.app.state.checkpointer_manager,
         fake_scenario=getattr(request.app.state, "fake_scenario", "valid"),
+        daily_tracker=getattr(request.app.state, "daily_token_tracker", None),
     )
 
     return TripPlanCreateResponse(

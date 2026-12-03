@@ -10,7 +10,11 @@ from app.models.entities import SessionModel
 from app.schemas.plans import TripPlanSummaryItem
 from app.schemas.session import CsrfTokenResponse, SessionInfoResponse
 from app.services.planning_service import list_session_plans
-from app.services.session_service import create_anonymous_session, get_current_session
+from app.services.session_service import (
+    create_anonymous_session,
+    delete_session_and_data,
+    get_current_session,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["sessions"])
 
@@ -29,7 +33,7 @@ def get_csrf_token(
         value=token,
         httponly=False,
         samesite="lax",
-        secure=settings.session_cookie_secure,
+        secure=settings.effective_cookie_secure,
         path="/",
     )
     return CsrfTokenResponse(csrf_token=token)
@@ -50,12 +54,13 @@ def create_session(
     session_row, raw_token = create_anonymous_session(db, settings)
     max_age = settings.session_ttl_hours * 3600
 
+    cookie_secure = settings.effective_cookie_secure
     response.set_cookie(
         key=settings.session_cookie_name,
         value=raw_token,
         httponly=True,
         samesite="lax",
-        secure=settings.session_cookie_secure,
+        secure=cookie_secure,
         max_age=max_age,
         path="/",
     )
@@ -64,7 +69,7 @@ def create_session(
         value=session_row.csrf_token,
         httponly=False,
         samesite="lax",
-        secure=settings.session_cookie_secure,
+        secure=cookie_secure,
         max_age=max_age,
         path="/",
     )
@@ -111,7 +116,7 @@ def read_current_session_plans(
 @router.delete(
     "/sessions/current",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Revoke current session",
+    summary="Permanently delete current session and all associated trip data",
 )
 def delete_current_session(
     response: Response,
@@ -119,8 +124,26 @@ def delete_current_session(
     current_session: SessionModel = Depends(get_current_session),  # noqa: B008
     settings: Settings = Depends(get_settings),  # noqa: B008
 ) -> None:
-    """Delete the current session and clear cookies."""
-    db.delete(current_session)
-    db.commit()
-    response.delete_cookie(settings.session_cookie_name, path="/")
-    response.delete_cookie(settings.csrf_cookie_name, path="/")
+    """Delete the current session, plans, jobs, and events, and clear session cookies."""
+    delete_session_and_data(db, current_session)
+    cookie_secure = settings.effective_cookie_secure
+    response.set_cookie(
+        key=settings.session_cookie_name,
+        value="",
+        httponly=True,
+        samesite="lax",
+        secure=cookie_secure,
+        max_age=0,
+        expires=0,
+        path="/",
+    )
+    response.set_cookie(
+        key=settings.csrf_cookie_name,
+        value="",
+        httponly=False,
+        samesite="lax",
+        secure=cookie_secure,
+        max_age=0,
+        expires=0,
+        path="/",
+    )

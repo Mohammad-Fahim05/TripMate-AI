@@ -8,6 +8,7 @@ import { SessionHistoryDrawer } from "./components/SessionHistoryDrawer";
 import { TripPlanResult } from "./components/TripPlanResult";
 import { TripPlannerForm } from "./components/TripPlannerForm";
 import {
+  useDeleteCurrentSession,
   useDestinations,
   useJobPolling,
   useSessionPlans,
@@ -25,10 +26,12 @@ export function AppShell() {
     return params.get("plan");
   });
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [deleteSuccessMessage, setDeleteSuccessMessage] = useState<string | null>(null);
 
   const destinationsQuery = useDestinations();
   const sessionPlansQuery = useSessionPlans();
   const submitMutation = useSubmitTripPlan();
+  const deleteSessionMutation = useDeleteCurrentSession();
   const jobQuery = useJobPolling(activeJobId);
 
   const jobPlanId = jobQuery.data?.plan_id ?? null;
@@ -49,9 +52,24 @@ export function AppShell() {
   function handleSubmit(payload: TripPlanCreateRequest) {
     setActiveJobId(null);
     setSelectedPlanId(null);
+    setDeleteSuccessMessage(null);
     submitMutation.mutate(payload, {
       onSuccess: (res) => {
         setActiveJobId(res.job_id);
+      },
+    });
+  }
+
+  function handleDeleteSession() {
+    setDeleteSuccessMessage(null);
+    deleteSessionMutation.mutate(undefined, {
+      onSuccess: () => {
+        setActiveJobId(null);
+        setSelectedPlanId(null);
+        setDeleteSuccessMessage("Your session data has been permanently deleted.");
+        const url = new URL(window.location.href);
+        url.searchParams.delete("plan");
+        window.history.replaceState({}, "", url.toString());
       },
     });
   }
@@ -77,7 +95,10 @@ export function AppShell() {
       <Navbar
         savedPlanCount={sessionPlansQuery.data?.length ?? 0}
         hasActivePlan={Boolean(planQuery.data)}
-        onOpenHistory={() => setHistoryOpen(true)}
+        onOpenHistory={() => {
+          setDeleteSuccessMessage(null);
+          setHistoryOpen(true);
+        }}
       />
 
       {/* Signature TraveLand Hero with bottom-left sweeping curve */}
@@ -143,6 +164,10 @@ export function AppShell() {
         activePlanId={resolvedPlanId}
         onClose={() => setHistoryOpen(false)}
         onSelectPlan={handleRestorePlan}
+        onDeleteSession={handleDeleteSession}
+        isDeleting={deleteSessionMutation.isPending}
+        deleteSuccessMessage={deleteSuccessMessage}
+        deleteError={deleteSessionMutation.error?.message ?? null}
       />
     </div>
   );

@@ -132,3 +132,17 @@ class TripPlanModel(Base):
 
     session: Mapped[SessionModel] = relationship(back_populates="trip_plans")
     job: Mapped[PlanningJobModel | None] = relationship(back_populates="trip_plan")
+
+
+class DailyTokenUsageModel(Base):
+    """Cumulative UTC daily LLM token usage persisted in SQLite for MAX_DAILY_TOKENS."""
+
+    __tablename__ = "daily_token_usage"
+
+    usage_date: Mapped[str] = mapped_column(String(10), primary_key=True)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )

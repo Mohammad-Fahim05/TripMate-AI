@@ -52,9 +52,13 @@ class Settings(BaseSettings):
     csrf_cookie_name: str = "tripmate_csrf"
     csrf_header_name: str = "X-CSRF-Token"
     session_ttl_hours: int = 24
-    session_cookie_secure: bool = False
+    session_cookie_secure: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("COOKIE_SECURE", "SESSION_COOKIE_SECURE"),
+    )
     max_request_size_bytes: int = 262_144
     rate_limit_requests: int = 60
+    ip_rate_limit_requests: int | None = None
     rate_limit_window_seconds: int = 60
 
     data_mode: Literal["offline_json"] = "offline_json"
@@ -66,6 +70,7 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     max_llm_calls_per_job: int = 12
     max_tokens_per_job: int = 16_000
+    max_daily_tokens: int = 500_000
     llm_request_timeout_seconds: float = 15.0
     max_agent_retries: int = 1
     max_itinerary_revisions: int = 2
@@ -91,6 +96,18 @@ class Settings(BaseSettings):
     def app_env(self) -> Literal["development", "staging", "production"]:
         """Alias property returning the configured application environment."""
         return self.environment
+
+    @property
+    def effective_cookie_secure(self) -> bool:
+        """Set Secure cookie flag automatically in production or when COOKIE_SECURE=true."""
+        return bool(self.session_cookie_secure or self.environment == "production")
+
+    @property
+    def effective_ip_rate_limit(self) -> int:
+        """Return per-IP rate limit ceiling for sensitive creation endpoints."""
+        if self.ip_rate_limit_requests is not None:
+            return self.ip_rate_limit_requests
+        return self.rate_limit_requests
 
     @property
     def cors_origin_list(self) -> list[str]:

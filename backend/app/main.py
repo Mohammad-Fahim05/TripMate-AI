@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import inspect
 
+from app.agents.llm_provider import DailyTokenTracker
 from app.api.destinations import router as destinations_router
 from app.api.health import router as health_router
 from app.api.jobs import router as jobs_router
@@ -51,6 +52,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.checkpointer = checkpointer_manager.saver
         app.state.catalog = catalog
         app.state.transport_provider = transport_provider
+        app.state.daily_token_tracker = DailyTokenTracker(
+            max_daily_tokens=resolved_settings.max_daily_tokens,
+            session_factory=session_factory,
+        )
 
         if inspect(engine).has_table("planning_jobs"):
             recover_stale_jobs(session_factory)
@@ -71,6 +76,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.settings = resolved_settings
     application.state.rate_limiter = SlidingWindowRateLimiter(
         max_requests=resolved_settings.rate_limit_requests,
+        window_seconds=resolved_settings.rate_limit_window_seconds,
+    )
+    application.state.ip_rate_limiter = SlidingWindowRateLimiter(
+        max_requests=resolved_settings.effective_ip_rate_limit,
         window_seconds=resolved_settings.rate_limit_window_seconds,
     )
     application.dependency_overrides[get_settings] = lambda: resolved_settings

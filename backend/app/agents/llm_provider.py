@@ -1,13 +1,20 @@
 """LLM provider interface, deterministic FakeLLM, and optional Gemini/Groq/Ollama adapters."""
 
 import json
+import logging
 import threading
+from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 
 import httpx
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import sessionmaker
 
 from app.core.config import Settings
 from app.guardrails.input_guardrails import TokenBudgetExceededError
+from app.models.entities import DailyTokenUsageModel, utc_now
+
+logger = logging.getLogger("tripmate.llm")
 
 FakeScenario = Literal[
     "valid",
@@ -30,11 +37,130 @@ def estimate_tokens(text: str) -> int:
     return max(1, (len(text) + 3) // 4) if text else 0
 
 
-class JobTokenBudget:
-    """Thread-safe per-job token tracker enforcing MAX_TOKENS_PER_JOB."""
+class DailyTokenTracker:
+    """Thread-safe cumulative daily token counter backed by SQLite with in-memory fallback."""
 
-    def __init__(self, max_tokens: int = 16_000) -> None:
+    def __init__(
+        self,
+        *,
+        max_daily_tokens: int = 500_000,
+        session_factory: sessionmaker[Any] | None = None,
+    ) -> None:
+        self.max_daily_tokens = max_daily_tokens
+        self.session_factory = session_factory
+        self._lock = threading.Lock()
+        self._mem_totals: dict[str, tuple[int, int, int]] = {}
+
+    @staticmethod
+    def _today_key() -> str:
+        return datetime.now(UTC).date().isoformat()
+
+    def _get_used_unlocked(self, usage_date: str) -> tuple[int, int, int]:
+        if self.session_factory is not None:
+            try:
+                with self.session_factory() as db:
+                    row = (
+                        db.query(DailyTokenUsageModel)
+                        .filter(DailyTokenUsageModel.usage_date == usage_date)
+                        .one_or_none()
+                    )
+                    if row is None:
+                        return 0, 0, 0
+                    return row.prompt_tokens, row.completion_tokens, row.total_tokens
+            except SQLAlchemyError:
+                # Fall back to in-memory tracking if table is unavailable in ad-hoc unit setups
+                pass
+        return self._mem_totals.get(usage_date, (0, 0, 0))
+
+    def ensure_available(self, upcoming_prompt_tokens: int = 0) -> int:
+        """Raise TokenBudgetExceededError and warn if MAX_DAILY_TOKENS is reached."""
+        today = self._today_key()
+        with self._lock:
+            _p, _c, total_used = self._get_used_unlocked(today)
+            projected = total_used + max(0, upcoming_prompt_tokens)
+            if total_used >= self.max_daily_tokens or (
+                upcoming_prompt_tokens > 0 and projected > self.max_daily_tokens
+            ):
+                logger.warning(
+                    "daily_llm_token_cap_reached",
+                    extra={
+                        "extra_fields": {
+                            "usage_date": today,
+                            "total_tokens": total_used,
+                            "max_daily_tokens": self.max_daily_tokens,
+                        }
+                    },
+                )
+                raise TokenBudgetExceededError(
+                    f"Global daily LLM token cap ({self.max_daily_tokens}) reached for {today}."
+                )
+            return max(1, self.max_daily_tokens - projected)
+
+    def record(self, prompt_tokens: int, completion_tokens: int) -> None:
+        """Persist token usage into SQLite daily_token_usage and in-memory state."""
+        today = self._today_key()
+        p_inc = max(0, prompt_tokens)
+        c_inc = max(0, completion_tokens)
+        with self._lock:
+            p_cur, c_cur, _tot = self._get_used_unlocked(today)
+            p_new = p_cur + p_inc
+            c_new = c_cur + c_inc
+            t_new = p_new + c_new
+            self._mem_totals[today] = (p_new, c_new, t_new)
+
+            if self.session_factory is not None:
+                try:
+                    with self.session_factory() as db:
+                        row = (
+                            db.query(DailyTokenUsageModel)
+                            .filter(DailyTokenUsageModel.usage_date == today)
+                            .one_or_none()
+                        )
+                        now = utc_now()
+                        if row is None:
+                            db.add(
+                                DailyTokenUsageModel(
+                                    usage_date=today,
+                                    prompt_tokens=p_new,
+                                    completion_tokens=c_new,
+                                    total_tokens=t_new,
+                                    updated_at=now,
+                                )
+                            )
+                        else:
+                            row.prompt_tokens = p_new
+                            row.completion_tokens = c_new
+                            row.total_tokens = t_new
+                            row.updated_at = now
+                        db.commit()
+                except SQLAlchemyError:
+                    pass
+
+    def snapshot(self) -> dict[str, Any]:
+        """Return current daily token usage summary."""
+        today = self._today_key()
+        with self._lock:
+            p_cur, c_cur, total_used = self._get_used_unlocked(today)
+            return {
+                "usage_date": today,
+                "daily_prompt_tokens": p_cur,
+                "daily_completion_tokens": c_cur,
+                "daily_total_tokens": total_used,
+                "max_daily_tokens": self.max_daily_tokens,
+                "daily_cap_reached": total_used >= self.max_daily_tokens,
+            }
+
+
+class JobTokenBudget:
+    """Thread-safe per-job token tracker enforcing MAX_TOKENS_PER_JOB and MAX_DAILY_TOKENS."""
+
+    def __init__(
+        self,
+        max_tokens: int = 16_000,
+        daily_tracker: DailyTokenTracker | None = None,
+    ) -> None:
         self.max_tokens = max_tokens
+        self.daily_tracker = daily_tracker
         self.prompt_tokens = 0
         self.completion_tokens = 0
         self.total_tokens = 0
@@ -42,7 +168,17 @@ class JobTokenBudget:
         self._lock = threading.Lock()
 
     def ensure_available(self, upcoming_prompt_tokens: int = 0) -> int:
-        """Raise TokenBudgetExceededError if budget is exhausted or upcoming prompt exceeds cap."""
+        """Raise TokenBudgetExceededError if per-job or daily cap is exceeded."""
+        if self.daily_tracker is not None:
+            try:
+                daily_remaining = self.daily_tracker.ensure_available(upcoming_prompt_tokens)
+            except TokenBudgetExceededError:
+                with self._lock:
+                    self.budget_exceeded = True
+                raise
+        else:
+            daily_remaining = self.max_tokens
+
         with self._lock:
             projected = self.total_tokens + max(0, upcoming_prompt_tokens)
             if self.total_tokens >= self.max_tokens or (
@@ -53,27 +189,32 @@ class JobTokenBudget:
                     f"Exceeded per-job token budget of {self.max_tokens} tokens "
                     f"(used={self.total_tokens}, upcoming={upcoming_prompt_tokens})."
                 )
-            return max(1, self.max_tokens - projected)
+            return min(max(1, self.max_tokens - projected), daily_remaining)
 
     def record(self, prompt_tokens: int, completion_tokens: int) -> None:
-        """Record tokens consumed by one LLM call."""
+        """Record tokens consumed by one LLM call into per-job and daily trackers."""
         with self._lock:
             self.prompt_tokens += max(0, prompt_tokens)
             self.completion_tokens += max(0, completion_tokens)
             self.total_tokens = self.prompt_tokens + self.completion_tokens
             if self.total_tokens > self.max_tokens:
                 self.budget_exceeded = True
+        if self.daily_tracker is not None:
+            self.daily_tracker.record(prompt_tokens, completion_tokens)
 
     def snapshot(self) -> dict[str, Any]:
         """Return a JSON-serializable summary of per-job token consumption."""
         with self._lock:
-            return {
+            data: dict[str, Any] = {
                 "prompt_tokens": self.prompt_tokens,
                 "completion_tokens": self.completion_tokens,
                 "total_tokens": self.total_tokens,
                 "max_tokens": self.max_tokens,
                 "budget_exceeded": self.budget_exceeded,
             }
+        if self.daily_tracker is not None:
+            data.update(self.daily_tracker.snapshot())
+        return data
 
 
 class LLMClient(Protocol):
@@ -100,10 +241,14 @@ class FakeLLM:
         *,
         max_tokens_per_job: int = 16_000,
         token_budget: JobTokenBudget | None = None,
+        daily_tracker: DailyTokenTracker | None = None,
     ) -> None:
         self.scenario = scenario
         self._attempt_counter: dict[str, int] = {}
-        self.token_budget = token_budget or JobTokenBudget(max_tokens=max_tokens_per_job)
+        self.token_budget = token_budget or JobTokenBudget(
+            max_tokens=max_tokens_per_job,
+            daily_tracker=daily_tracker,
+        )
 
     def get_token_usage(self) -> dict[str, Any]:
         """Return accumulated token metrics for the current job."""
@@ -416,6 +561,7 @@ class OpenAICompatibleJSONClient:
         timeout_seconds: float = 15.0,
         max_tokens_per_job: int = 16_000,
         token_budget: JobTokenBudget | None = None,
+        daily_tracker: DailyTokenTracker | None = None,
         http_client: httpx.Client | None = None,
     ) -> None:
         self.provider = provider
@@ -423,7 +569,10 @@ class OpenAICompatibleJSONClient:
         self.api_key = api_key
         self.ollama_base_url = ollama_base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
-        self.token_budget = token_budget or JobTokenBudget(max_tokens=max_tokens_per_job)
+        self.token_budget = token_budget or JobTokenBudget(
+            max_tokens=max_tokens_per_job,
+            daily_tracker=daily_tracker,
+        )
         self._http_client = http_client
 
     def get_token_usage(self) -> dict[str, Any]:
@@ -544,12 +693,18 @@ class OpenAICompatibleJSONClient:
         return content
 
 
-def build_llm_client(settings: Settings, *, fake_scenario: FakeScenario = "valid") -> LLMClient:
+def build_llm_client(
+    settings: Settings,
+    *,
+    fake_scenario: FakeScenario = "valid",
+    daily_tracker: DailyTokenTracker | None = None,
+) -> LLMClient:
     """Instantiate configured LLM client (defaults to zero-key FakeLLM)."""
     if settings.llm_provider == "fake":
         return FakeLLM(
             scenario=fake_scenario,
             max_tokens_per_job=settings.max_tokens_per_job,
+            daily_tracker=daily_tracker,
         )
     return OpenAICompatibleJSONClient(
         provider=settings.llm_provider,
@@ -558,4 +713,5 @@ def build_llm_client(settings: Settings, *, fake_scenario: FakeScenario = "valid
         ollama_base_url=settings.ollama_base_url,
         timeout_seconds=settings.llm_request_timeout_seconds,
         max_tokens_per_job=settings.max_tokens_per_job,
+        daily_tracker=daily_tracker,
     )

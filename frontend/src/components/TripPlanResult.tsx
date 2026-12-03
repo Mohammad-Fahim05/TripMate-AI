@@ -148,6 +148,13 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
 
         <p className="mt-4 text-sm leading-relaxed text-[#38424D]">{plan.narrative}</p>
 
+        <div
+          role="note"
+          className="mt-4 rounded-xl border border-[#EEC41E]/70 bg-[#EEC41E]/15 px-3.5 py-2.5 text-xs font-medium text-[#38424D]"
+        >
+          Estimates only — verify fares, schedules, and entry fees before booking.
+        </div>
+
         {plan.warnings.length > 0 ? (
           <div className="mt-4 space-y-1 rounded-xl border border-[#EEC41E] bg-[#EEC41E]/10 p-3 text-xs text-[#38424D]">
             {plan.warnings.map((w, idx) => (

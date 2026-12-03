@@ -342,7 +342,9 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       screen.getByText("Plan smart, budget-checked trips across India.")
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Map & place data © OpenStreetMap contributors · Prices shown are estimates.")
+      screen.getByText(
+        "Session data is stored anonymously via browser cookie and can be deleted anytime. When live AI providers are enabled, trip notes are processed to generate itineraries."
+      )
     ).toBeInTheDocument();
 
     // Destination quick-select card updates planner Destination City
@@ -472,6 +474,9 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       if (url.endsWith("/api/v1/destinations/jaipur/attractions")) {
         return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
       }
+      if (url.endsWith("/api/v1/sessions/current") && method === "DELETE") {
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
       if (url.endsWith("/api/v1/sessions/current")) {
         return Promise.resolve(
           new Response(
@@ -537,6 +542,11 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     await waitFor(() => {
       expect(screen.getAllByText(/₹9,570/i).length).toBeGreaterThanOrEqual(1);
     });
+    expect(
+      screen.getByText(
+        "Estimates only — verify fares, schedules, and entry fees before booking."
+      )
+    ).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Trip Cost Estimate" })).toBeInTheDocument();
     expect(
       screen.getByText(/Based on typical local rates · Reviewed Dec 2026/i)
@@ -553,7 +563,7 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       screen.getByRole("region", { name: /Interactive trip map showing Moustache Hostel Jaipur/i })
     ).toBeInTheDocument();
 
-    // Open Session History drawer and verify saved plan appears
+    // Open Session History drawer, verify saved plan, and test Delete My Session Data flow
     fireEvent.click(screen.getByRole("button", { name: /session history/i }));
     expect(await screen.findByText(/session trip history/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /close session history/i }));
@@ -581,6 +591,16 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     await waitFor(() => {
       expect(screen.getAllByText(/₹5,500/i).length).toBeGreaterThanOrEqual(1);
     });
+
+    // Delete My Session Data inside Session History drawer clears cache & confirms deletion
+    fireEvent.click(screen.getByRole("button", { name: /session history/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete My Session Data" }));
+    expect(screen.getByText(/Permanently delete all saved trip plans/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Delete" }));
+    expect(
+      await screen.findByText("Your session data has been permanently deleted.")
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /close session history/i }));
 
     // Submit a ₹2,000 low-budget request and verify Continue Anyway warning banner
     fireEvent.change(screen.getByLabelText("Start Date"), { target: { value: "2026-12-10" } });
