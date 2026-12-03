@@ -46,16 +46,10 @@ export function Navbar({ savedPlanCount, hasActivePlan, onOpenHistory }: NavbarP
 
         <nav aria-label="Primary Navigation" className="hidden items-center gap-6 md:flex">
           <a href="#planner" className={navLinkClass}>
-            Planner
+            Plan Trip
           </a>
           <a href="#destinations" className={navLinkClass}>
             Destinations
-          </a>
-          <a href="#data-trust" className={navLinkClass}>
-            Data &amp; Trust
-          </a>
-          <a href="#pipeline" className={navLinkClass}>
-            How It Works
           </a>
         </nav>
 

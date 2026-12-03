@@ -1,11 +1,9 @@
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { DataTrustSection } from "./components/DataTrustSection";
 import { DestinationsSection } from "./components/DestinationsSection";
 import { Footer } from "./components/Footer";
 import { JobProgressPanel } from "./components/JobProgressPanel";
 import { Navbar } from "./components/Navbar";
-import { PipelineShowcaseSection } from "./components/PipelineShowcaseSection";
 import { SessionHistoryDrawer } from "./components/SessionHistoryDrawer";
 import { TripPlanResult } from "./components/TripPlanResult";
 import { TripPlannerForm } from "./components/TripPlannerForm";
@@ -123,23 +121,19 @@ export function AppShell() {
         </div>
       </section>
 
-      {/* Active Job Progress & Validated Plan Output */}
-      {jobQuery.data || planQuery.data ? (
-        <section className="mx-auto max-w-6xl space-y-6 px-4 py-12 sm:px-6">
-          {jobQuery.data ? <JobProgressPanel job={jobQuery.data} /> : null}
-          {planQuery.data ? <TripPlanResult detail={planQuery.data} /> : null}
-        </section>
-      ) : null}
-
       <DestinationsSection
         destinations={destinationsQuery.data ?? []}
         selectedDestination={destinationCity}
         onSelectDestination={handleSelectDestination}
       />
 
-      <DataTrustSection />
-
-      <PipelineShowcaseSection />
+      {/* Active Job Progress & Validated Plan Output */}
+      {jobQuery.data || planQuery.data ? (
+        <section id="trip-results" className="mx-auto max-w-6xl space-y-6 px-4 py-12 sm:px-6">
+          {jobQuery.data ? <JobProgressPanel job={jobQuery.data} /> : null}
+          {planQuery.data ? <TripPlanResult detail={planQuery.data} /> : null}
+        </section>
+      ) : null}
 
       <Footer />
 

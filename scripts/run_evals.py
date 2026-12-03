@@ -1,4 +1,4 @@
-"""Run all 18 TripMate AI evaluation scenarios and write docs/EVALUATION_RESULTS.md."""
+"""Run all 18 TripMate AI evaluation scenarios and print a full summary to the console."""
 
 from __future__ import annotations
 
@@ -193,7 +193,7 @@ def _compute_p95(values: list[int]) -> int:
 
 def run_all_scenarios(
     scenarios_path: Path,
-    report_path: Path,
+    report_path: Path | None = None,
     *,
     provider: Literal["fake", "gemini", "groq", "ollama"] = "fake",
 ) -> int:
@@ -486,7 +486,34 @@ def run_all_scenarios(
             f"{'PASS' if r['passed'] else 'FAIL'} |"
         )
 
-    report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if report_path is not None:
+        report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    print(f"\n=== TripMate AI Evaluation Report (provider={provider}) ===")
+    print(f"passed={passed_count}/{len(scenarios)} ({extraction_rate:.1f}%)")
+    print(f"grounded_place_rate={grounded_rate:.1f}% ({grounded_count}/{completed_count})")
+    print(
+        f"decimal_budget_consistency={budget_rate:.1f}% "
+        f"({budget_consistent_count}/{completed_count})"
+    )
+    print(f"cross_session_isolation={isolation_rate:.1f}% ({isolation_passed}/{isolation_checked})")
+    print(
+        f"schema_retry_rate={schema_retry_rate:.1f}% "
+        f"({schema_retry_scenarios}/{completed_count})"
+    )
+    print(f"fallback_rate={fallback_rate:.1f}% ({fallback_scenarios}/{completed_count})")
+    print(f"grounding_violation_count={grounding_violation_count}")
+    print(
+        f"token_usage=total:{total_tokens} prompt:{total_prompt_tokens} "
+        f"completion:{total_completion_tokens}"
+    )
+    print(f"max_revisions={max_revisions_seen}")
+    print(f"median_latency_ms={median_latency} p95_latency_ms={p95_latency}")
+    for r in results:
+        print(
+            f"  [{('PASS' if r['passed'] else 'FAIL')}] {r['id']}: outcome={r['outcome']} "
+            f"revisions={r['revisions']} violations={r['violations']} latency_ms={r['latency_ms']}"
+        )
     print(
         f"Eval Summary (provider={provider}): passed={passed_count}/{len(scenarios)} "
         f"grounded={grounded_rate:.1f}% budget={budget_rate:.1f}% "
@@ -516,7 +543,6 @@ def main() -> int:
     chosen_provider: Literal["fake", "gemini", "groq", "ollama"] = args.mode or args.provider
     return run_all_scenarios(
         ROOT_DIR / "evals" / "scenarios.yaml",
-        ROOT_DIR / "docs" / "EVALUATION_RESULTS.md",
         provider=chosen_provider,
     )
 

@@ -219,7 +219,9 @@ def test_data_freshness_warns_when_records_exceed_90_days(
     assert "stale_warnings=1" in captured.out
 
 
-def test_eval_harness_reports_retry_fallback_grounding_tokens_and_p95(tmp_path: Path) -> None:
+def test_eval_harness_reports_retry_fallback_grounding_tokens_and_p95(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     scenarios_yml = tmp_path / "mini_scenarios.yaml"
     scenarios_yml.write_text(
         """scenarios:
@@ -247,12 +249,11 @@ def test_eval_harness_reports_retry_fallback_grounding_tokens_and_p95(tmp_path: 
 """,
         encoding="utf-8",
     )
-    report_md = tmp_path / "EVAL.md"
-    exit_code = run_all_scenarios(scenarios_yml, report_md, provider="fake")
+    exit_code = run_all_scenarios(scenarios_yml, provider="fake")
     assert exit_code == 0
-    report_text = report_md.read_text(encoding="utf-8")
-    assert "schema_retry_rate" in report_text
-    assert "fallback_rate" in report_text
-    assert "grounding_violation_count" in report_text
-    assert "token_usage" in report_text
-    assert "p95_latency_ms" in report_text
+    stdout = capsys.readouterr().out
+    assert "schema_retry_rate=" in stdout
+    assert "fallback_rate=" in stdout
+    assert "grounding_violation_count=" in stdout
+    assert "token_usage=" in stdout
+    assert "p95_latency_ms=" in stdout

@@ -325,10 +325,6 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
 
     render(<App />);
 
-    await waitFor(() => {
-      expect(screen.getByText(/API OK \(0\.1\.0\)/i)).toBeInTheDocument();
-    });
-
     expect(
       screen.getByRole("heading", {
         name: /Plan a Realistic, Budget-Checked India Trip in Minutes/i,
@@ -337,8 +333,17 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     expect(
       screen.getByText(/Curated routes, transparent INR estimates, and day-by-day itineraries/i)
     ).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: "How It Works" }).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("OpenStreetMap contributors (ODbL)", { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Plan Trip" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Destinations" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /How It Works/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Data & Trust/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/LangGraph|FastAPI|SQLite|Python Decimal/i)).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Plan smart, budget-checked trips across India.")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Map & place data © OpenStreetMap contributors · Prices shown are estimates.")
+    ).toBeInTheDocument();
 
     // Destination quick-select card updates planner Destination City
     const goaCard = await screen.findByRole("button", { name: "Select destination Goa" });
