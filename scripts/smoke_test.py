@@ -107,9 +107,10 @@ def run_smoke_test(base_url: str, *, poll_timeout_seconds: float = 60.0) -> dict
         raise AssertionError(f"Plan submission failed: {create_status} {create_data}")
     job_id = str(create_data["job_id"])
 
-    # 4. Poll job until completion
+    # 4. Poll job until completion (progressive backoff avoids tripping session rate limits)
     deadline = time.monotonic() + poll_timeout_seconds
     job_data: dict[str, Any] = {}
+    poll_interval = 0.5
     while time.monotonic() < deadline:
         job_status, job_data = client.request_json("GET", f"/api/v1/jobs/{job_id}")
         if job_status != 200:
@@ -119,7 +120,8 @@ def run_smoke_test(base_url: str, *, poll_timeout_seconds: float = 60.0) -> dict
             break
         if status_val == "failed":
             raise AssertionError(f"Planning job failed: {job_data.get('error_message')}")
-        time.sleep(0.25)
+        time.sleep(poll_interval)
+        poll_interval = min(2.0, poll_interval * 1.25)
     else:
         raise TimeoutError(f"Planning job {job_id} did not complete within {poll_timeout_seconds}s")
 
