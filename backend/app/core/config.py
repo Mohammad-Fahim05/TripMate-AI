@@ -78,11 +78,6 @@ class Settings(BaseSettings):
     max_agent_retries: int = 1
     max_itinerary_revisions: int = 2
 
-    railradar_enabled: bool = False
-    railradar_api_key: str = ""
-    railradar_base_url: str = "https://api.railradar.example"
-    railradar_timeout_seconds: float = 5.0
-
     @model_validator(mode="after")
     def validate_production_security(self) -> "Settings":
         """Fail fast on startup if production runs without a strong SECRET_KEY."""

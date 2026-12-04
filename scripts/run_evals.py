@@ -1,4 +1,4 @@
-"""Run all 18 TripMate AI evaluation scenarios and print a full summary to the console."""
+"""Run TripMate AI evaluation scenarios and print a full summary to the console."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 
-import httpx
 import yaml  # type: ignore[import-untyped]
 from alembic.config import Config
 from fastapi.testclient import TestClient
@@ -33,7 +32,6 @@ from app.services.catalog_service import (  # noqa: E402
     TripCatalog,
     load_and_validate_catalog,
 )
-from app.services.transport_provider import LocalTransportProvider, RailRadarAdapter  # noqa: E402
 
 
 def _prepare_migrated_db(db_path: Path) -> None:
@@ -233,31 +231,14 @@ def run_all_scenarios(
         with TestClient(app) as client_a, TestClient(app) as client_b:
             csrf_a = _bootstrap_session(client_a)
             _bootstrap_session(client_b)
-            default_provider = app.state.transport_provider
 
             for sc in scenarios:
                 sc_id = str(sc["id"])
                 req = dict(sc["request"])
                 expected_outcome = str(sc["expected_outcome"])
                 fake_scenario: FakeScenario = sc.get("fake_scenario", "valid")
-                railradar_fail = bool(sc.get("railradar_failure_mode", False))
 
                 app.state.fake_scenario = fake_scenario
-                if railradar_fail:
-
-                    def err_handler(_r: httpx.Request) -> httpx.Response:
-                        return httpx.Response(500, json={"error": "simulated error"})
-
-                    rr_client = httpx.Client(transport=httpx.MockTransport(err_handler))
-                    app.state.transport_provider = RailRadarAdapter(
-                        local_provider=LocalTransportProvider(),
-                        enabled=True,
-                        api_key="eval-key",
-                        timeout_seconds=5.0,
-                        http_client=rr_client,
-                    )
-                else:
-                    app.state.transport_provider = default_provider
 
                 resp = client_a.post(
                     "/api/v1/plans",
