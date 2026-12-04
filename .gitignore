@@ -33,12 +33,23 @@ coverage/
 *.sqlite3
 storage/
 
-# OS & IDEs
+# OS, IDEs & AI coding assistants
 .DS_Store
 Thumbs.db
 .vscode/*
 !.vscode/settings.json
 .idea/
+.cursor/
+.windsurf/
+.cline/
+.aider*
+.gemini/
+.claude/
+
+# Scratch & backup files
+*.log
+*.tmp
+*.bak
 
 # Builder caches
 scripts/.cache/
