@@ -43,5 +43,77 @@
       "max_round_trip_per_pax_inr": "17200.00",
       "duration_minutes": 165
     }
+  },
+  "hotel": {
+    "city_categories": {
+      "metro": {
+        "budget": ["1200.00", "2200.00"],
+        "midrange": ["2800.00", "5200.00"],
+        "luxury": ["6500.00", "13000.00"]
+      },
+      "tourist_town": {
+        "budget": ["900.00", "1800.00"],
+        "midrange": ["2200.00", "4500.00"],
+        "luxury": ["5500.00", "12000.00"]
+      },
+      "hill_station": {
+        "budget": ["1000.00", "2000.00"],
+        "midrange": ["2500.00", "4800.00"],
+        "luxury": ["5800.00", "12500.00"]
+      }
+    },
+    "city_category_map": {
+      "delhi": "metro",
+      "mumbai": "metro",
+      "bengaluru": "metro",
+      "bangalore": "metro",
+      "kolkata": "metro",
+      "chennai": "metro",
+      "hyderabad": "metro",
+      "pune": "metro",
+      "ahmedabad": "metro",
+      "jaipur": "tourist_town",
+      "agra": "tourist_town",
+      "varanasi": "tourist_town",
+      "goa": "tourist_town",
+      "udaipur": "tourist_town",
+      "kochi": "tourist_town",
+      "rishikesh": "tourist_town",
+      "jodhpur": "tourist_town",
+      "amritsar": "tourist_town",
+      "pondicherry": "tourist_town",
+      "puducherry": "tourist_town",
+      "hampi": "tourist_town",
+      "madurai": "tourist_town",
+      "mysuru": "tourist_town",
+      "manali": "hill_station",
+      "shimla": "hill_station",
+      "darjeeling": "hill_station",
+      "leh": "hill_station",
+      "srinagar": "hill_station",
+      "gangtok": "hill_station",
+      "ooty": "hill_station",
+      "nainital": "hill_station",
+      "mussoorie": "hill_station",
+      "munnar": "hill_station"
+    },
+    "seasons": {
+      "peak": {
+        "multiplier": "1.25",
+        "label": "Peak Season (+25%)",
+        "months": [10, 11, 12, 1],
+        "hill_station_extra_months": [5, 6]
+      },
+      "normal": {
+        "multiplier": "1.00",
+        "label": "Regular Season",
+        "months": [2, 3, 4, 5, 6, 9]
+      },
+      "off": {
+        "multiplier": "0.85",
+        "label": "Off-Season (-15%)",
+        "months": [7, 8]
+      }
+    }
   }
 }

@@ -93,6 +93,9 @@ class ValidatedHotelPlan(BaseModel):
     nightly_rate_inr: Decimal
     min_nightly_rate_inr: Decimal | None = None
     max_nightly_rate_inr: Decimal | None = None
+    nightly_range_inr: list[Decimal] = Field(default_factory=list)
+    season_label: str = "Regular Season"
+    season_multiplier: Decimal = Decimal("1.00")
     rooms_required: int
     nights: int
     total_hotel_inr: Decimal
@@ -118,6 +121,9 @@ class HotelOptionSummary(BaseModel):
     nightly_rate_inr: Decimal
     min_nightly_rate_inr: Decimal
     max_nightly_rate_inr: Decimal
+    nightly_range_inr: list[Decimal] = Field(default_factory=list)
+    season_label: str = "Regular Season"
+    season_multiplier: Decimal = Decimal("1.00")
     rooms_required: int
     nights: int
     total_hotel_inr: Decimal

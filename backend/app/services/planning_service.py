@@ -13,6 +13,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agents.graph import compute_final_budget_summary, execute_trip_planning_graph
+from app.agents.hotel_pricing import compute_seasonal_hotel_rates
 from app.agents.llm_provider import DailyTokenTracker, FakeScenario, build_llm_client
 from app.core.config import Settings
 from app.core.decimal_utils import quantize_inr
@@ -254,11 +255,53 @@ def _recompute_plan_financials(
         selected=plan.hotel,
         candidates=city_hotels,
         requested_tier=plan.hotel.tier,
+        start_date=plan.start_date,
         is_over_budget=not updated_budget.is_feasible,
         low_multiplier=variance_bands.low_multiplier,
         high_multiplier=variance_bands.high_multiplier,
     )
     return plan
+
+
+def _build_validated_hotel_from_record(
+    *,
+    hotel_rec: Any,
+    plan: FinalTripPlanPayload,
+    catalog: TripCatalog,
+    rationale: str,
+) -> ValidatedHotelPlan:
+    rooms_req = plan.hotel.rooms_required
+    nights = plan.hotel.nights
+    variance_bands = catalog.cost_assumptions.variance_bands
+    eff_nightly, min_n, max_n, season = compute_seasonal_hotel_rates(
+        record=hotel_rec,
+        start_date=plan.start_date,
+        low_multiplier=variance_bands.low_multiplier,
+        high_multiplier=variance_bands.high_multiplier,
+    )
+    total_hotel = quantize_inr(Decimal(rooms_req) * eff_nightly * Decimal(nights))
+    return ValidatedHotelPlan(
+        record_id=hotel_rec.record_id,
+        city_id=hotel_rec.city_id,
+        name=hotel_rec.name,
+        category=hotel_rec.category,
+        tier=hotel_rec.tier,
+        neighborhood=hotel_rec.neighborhood,
+        nightly_rate_inr=eff_nightly,
+        min_nightly_rate_inr=min_n,
+        max_nightly_rate_inr=max_n,
+        nightly_range_inr=[min_n, max_n],
+        season_label=season.label,
+        season_multiplier=season.multiplier,
+        rooms_required=rooms_req,
+        nights=nights,
+        total_hotel_inr=total_hotel,
+        latitude=hotel_rec.latitude,
+        longitude=hotel_rec.longitude,
+        provenance=hotel_rec.provenance,
+        source_note=hotel_rec.source_note,
+        rationale=rationale,
+    )
 
 
 def build_plan_detail_response(
@@ -526,40 +569,18 @@ def switch_plan_hotel(
             },
         )
 
-    rooms_req = plan.hotel.rooms_required
-    nights = plan.hotel.nights
-    total_hotel = quantize_inr(Decimal(rooms_req) * hotel_rec.nightly_rate_inr * Decimal(nights))
-    variance_bands = catalog.cost_assumptions.variance_bands
-    min_n, max_n = compute_nightly_rate_range(
-        hotel_rec.nightly_rate_inr,
-        low_multiplier=variance_bands.low_multiplier,
-        high_multiplier=variance_bands.high_multiplier,
-    )
     rationale = (
         option_match.rationale
         if option_match is not None
         else (
             f"Selected {hotel_rec.tier}-tier {hotel_rec.category.replace('_', ' ')} "
-            f"in {hotel_rec.neighborhood} (₹{hotel_rec.nightly_rate_inr}/night)."
+            f"in {hotel_rec.neighborhood}."
         )
     )
-    plan.hotel = ValidatedHotelPlan(
-        record_id=hotel_rec.record_id,
-        city_id=hotel_rec.city_id,
-        name=hotel_rec.name,
-        category=hotel_rec.category,
-        tier=hotel_rec.tier,
-        neighborhood=hotel_rec.neighborhood,
-        nightly_rate_inr=hotel_rec.nightly_rate_inr,
-        min_nightly_rate_inr=min_n,
-        max_nightly_rate_inr=max_n,
-        rooms_required=rooms_req,
-        nights=nights,
-        total_hotel_inr=total_hotel,
-        latitude=hotel_rec.latitude,
-        longitude=hotel_rec.longitude,
-        provenance=hotel_rec.provenance,
-        source_note=hotel_rec.source_note,
+    plan.hotel = _build_validated_hotel_from_record(
+        hotel_rec=hotel_rec,
+        plan=plan,
+        catalog=catalog,
         rationale=rationale,
     )
     plan = _recompute_plan_financials(plan=plan, catalog=catalog)
@@ -633,27 +654,13 @@ def apply_plan_budget_lever(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail={"code": "hotel_not_found", "message": "Target grounded hotel not found."},
             )
-        nights = plan.hotel.nights
-        rooms = plan.hotel.rooms_required
-        total_hotel = quantize_inr(Decimal(rooms) * hotel_rec.nightly_rate_inr * Decimal(nights))
-        plan.hotel = ValidatedHotelPlan(
-            record_id=hotel_rec.record_id,
-            city_id=hotel_rec.city_id,
-            name=hotel_rec.name,
-            category=hotel_rec.category,
-            tier=hotel_rec.tier,
-            neighborhood=hotel_rec.neighborhood,
-            nightly_rate_inr=hotel_rec.nightly_rate_inr,
-            rooms_required=rooms,
-            nights=nights,
-            total_hotel_inr=total_hotel,
-            latitude=hotel_rec.latitude,
-            longitude=hotel_rec.longitude,
-            provenance=hotel_rec.provenance,
-            source_note=hotel_rec.source_note,
+        plan.hotel = _build_validated_hotel_from_record(
+            hotel_rec=hotel_rec,
+            plan=plan,
+            catalog=catalog,
             rationale=(
                 f"Budget-fit adjustment: stepped down to {hotel_rec.tier}-tier "
-                f"{hotel_rec.name} (₹{hotel_rec.nightly_rate_inr}/night)."
+                f"{hotel_rec.name}."
             ),
         )
     elif matched.kind == "shorten_trip":

@@ -165,6 +165,9 @@ export interface ValidatedHotelPlan {
   nightly_rate_inr: string;
   min_nightly_rate_inr?: string | null;
   max_nightly_rate_inr?: string | null;
+  nightly_range_inr?: string[];
+  season_label?: string;
+  season_multiplier?: string;
   rooms_required: number;
   nights: number;
   total_hotel_inr: string;
@@ -185,6 +188,9 @@ export interface HotelOptionSummary {
   nightly_rate_inr: string;
   min_nightly_rate_inr: string;
   max_nightly_rate_inr: string;
+  nightly_range_inr?: string[];
+  season_label?: string;
+  season_multiplier?: string;
   total_hotel_inr: string;
   provenance: Provenance;
   rationale: string;

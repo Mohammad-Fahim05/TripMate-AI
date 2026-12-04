@@ -473,6 +473,7 @@ def build_trip_graph(
             selected=hotel_plan,
             candidates=hotel_candidates_models,
             requested_tier=profile.stay_tier,
+            start_date=profile.start_date,
             is_over_budget=not budget_summary.is_feasible,
             low_multiplier=variance_bands.low_multiplier,
             high_multiplier=variance_bands.high_multiplier,

@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal
 
+from app.agents.hotel_pricing import resolve_travel_season
 from app.core.decimal_utils import ceil_div, quantize_inr
 from app.schemas.agents import FinalTripPlanPayload
 from app.schemas.plans import (
@@ -176,8 +177,10 @@ def evaluate_budget(profile: TripProfile, catalog: TripCatalog) -> BudgetSummary
 
     transport_inr, transport_label = _estimate_minimum_transport_inr(profile, catalog)
     rooms_required = ceil_div(profile.num_travelers, assumptions.occupancy.max_guests_per_room)
+    season = resolve_travel_season(profile.start_date, profile.destination_city_id)
+    seasonal_room_night = quantize_inr(city_tier.room_night_inr * season.multiplier)
     hotel_inr = quantize_inr(
-        Decimal(rooms_required) * city_tier.room_night_inr * Decimal(profile.nights)
+        Decimal(rooms_required) * seasonal_room_night * Decimal(profile.nights)
     )
 
     return build_budget_summary(
@@ -283,8 +286,10 @@ def compute_budget_levers(
         if tier_hotels:
             target_hotel = min(tier_hotels, key=lambda h: h.nightly_rate_inr)
             rooms_req = plan.hotel.rooms_required
+            season = resolve_travel_season(plan.start_date, plan.destination_city_id)
+            eff_nightly = quantize_inr(target_hotel.nightly_rate_inr * season.multiplier)
             new_hotel_inr = quantize_inr(
-                Decimal(rooms_req) * target_hotel.nightly_rate_inr * Decimal(base_profile.nights)
+                Decimal(rooms_req) * eff_nightly * Decimal(base_profile.nights)
             )
             stepped_profile = base_profile.model_copy(update={"stay_tier": next_tier})
             sim_budget = build_budget_summary(
@@ -434,18 +439,28 @@ def estimate_trip_precheck(
     tier_estimates: list[CatalogTierEstimate] = []
     tiers: tuple[StayTier, ...] = ("budget", "midrange", "comfort")
 
+    season = resolve_travel_season(start_date, dest_city.city_id)
     for tier in tiers:
         city_tier = assumptions.for_city_tier(dest_city.city_id, tier)
         tier_hotels = [h for h in dest_hotels if h.tier == tier]
         if tier_hotels:
-            min_rate = min(h.nightly_rate_inr for h in tier_hotels)
-            max_rate = max(h.nightly_rate_inr for h in tier_hotels)
+            min_rate = quantize_inr(
+                min(h.nightly_rate_inr for h in tier_hotels) * season.multiplier
+            )
+            max_rate = quantize_inr(
+                max(h.nightly_rate_inr for h in tier_hotels) * season.multiplier
+            )
             # Budget baseline uses cheapest grounded hotel so pre-check reflects real options.
-            hotel_rate_for_est = min_rate if tier == "budget" else city_tier.room_night_inr
+            hotel_rate_for_est = (
+                min_rate
+                if tier == "budget"
+                else quantize_inr(city_tier.room_night_inr * season.multiplier)
+            )
         else:
-            min_rate = city_tier.room_night_inr
-            max_rate = city_tier.room_night_inr
-            hotel_rate_for_est = city_tier.room_night_inr
+            adj = quantize_inr(city_tier.room_night_inr * season.multiplier)
+            min_rate = adj
+            max_rate = adj
+            hotel_rate_for_est = adj
 
         hotel_inr = quantize_inr(Decimal(rooms_required) * hotel_rate_for_est * Decimal(nights))
         tier_profile = base_profile.model_copy(update={"stay_tier": tier})

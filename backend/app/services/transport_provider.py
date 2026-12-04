@@ -68,8 +68,41 @@ class FlightRates(BaseModel):
     long_band: FlightBandRate
 
 
+class HotelCategoryTiers(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    budget: tuple[Decimal, Decimal]
+    midrange: tuple[Decimal, Decimal]
+    luxury: tuple[Decimal, Decimal]
+
+
+class SeasonRule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    multiplier: Decimal
+    label: str
+    months: list[int]
+    hill_station_extra_months: list[int] = Field(default_factory=list)
+
+
+class HotelSeasonsConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    peak: SeasonRule
+    normal: SeasonRule
+    off: SeasonRule
+
+
+class HotelRatesConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    city_categories: dict[Literal["metro", "tourist_town", "hill_station"], HotelCategoryTiers]
+    city_category_map: dict[str, Literal["metro", "tourist_town", "hill_station"]]
+    seasons: HotelSeasonsConfig
+
+
 class RatesCard(BaseModel):
-    """Schema-validated Indian transport rate card loaded from data/rates.json."""
+    """Schema-validated Indian transport & hotel rate card loaded from data/rates.json."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -82,6 +115,7 @@ class RatesCard(BaseModel):
     bus: BusRates
     cab: CabRates
     flight: FlightRates
+    hotel: HotelRatesConfig
 
 
 @lru_cache(maxsize=4)

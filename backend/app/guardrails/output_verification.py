@@ -9,6 +9,7 @@ from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from app.agents.hotel_pricing import compute_seasonal_hotel_rates
 from app.core.decimal_utils import ceil_div, quantize_inr
 from app.guardrails.input_guardrails import TokenBudgetExceededError
 from app.schemas.agents import (
@@ -176,18 +177,33 @@ def build_hotel_option_summary(
     rooms_required: int,
     nights: int,
     rationale: str,
+    start_date: date | None = None,
     low_multiplier: Decimal = Decimal("0.90"),
     high_multiplier: Decimal = Decimal("1.15"),
     is_selected: bool = False,
     is_cheaper_alternative: bool = False,
 ) -> HotelOptionSummary:
-    """Build a grounded HotelOptionSummary from a HotelRecord using Decimal totals."""
-    min_night, max_night = compute_nightly_rate_range(
-        record.nightly_rate_inr,
-        low_multiplier=low_multiplier,
-        high_multiplier=high_multiplier,
-    )
-    total_hotel = quantize_inr(Decimal(rooms_required) * record.nightly_rate_inr * Decimal(nights))
+    """Build a grounded HotelOptionSummary from a HotelRecord using seasonal Decimal totals."""
+    if start_date is not None:
+        eff_nightly, min_night, max_night, season = compute_seasonal_hotel_rates(
+            record=record,
+            start_date=start_date,
+            low_multiplier=low_multiplier,
+            high_multiplier=high_multiplier,
+        )
+        season_label = season.label
+        season_mult = season.multiplier
+    else:
+        eff_nightly = record.nightly_rate_inr
+        min_night, max_night = compute_nightly_rate_range(
+            eff_nightly,
+            low_multiplier=low_multiplier,
+            high_multiplier=high_multiplier,
+        )
+        season_label = "Regular Season"
+        season_mult = Decimal("1.00")
+
+    total_hotel = quantize_inr(Decimal(rooms_required) * eff_nightly * Decimal(nights))
     return HotelOptionSummary(
         record_id=record.record_id,
         city_id=record.city_id,
@@ -195,9 +211,12 @@ def build_hotel_option_summary(
         category=record.category,
         tier=record.tier,
         neighborhood=record.neighborhood,
-        nightly_rate_inr=record.nightly_rate_inr,
+        nightly_rate_inr=eff_nightly,
         min_nightly_rate_inr=min_night,
         max_nightly_rate_inr=max_night,
+        nightly_range_inr=[min_night, max_night],
+        season_label=season_label,
+        season_multiplier=season_mult,
         rooms_required=rooms_required,
         nights=nights,
         total_hotel_inr=total_hotel,
@@ -216,6 +235,7 @@ def build_hotel_options_list(
     selected: ValidatedHotelPlan,
     candidates: list[HotelRecord],
     requested_tier: str,
+    start_date: date | None = None,
     is_over_budget: bool = False,
     low_multiplier: Decimal = Decimal("0.90"),
     high_multiplier: Decimal = Decimal("1.15"),
@@ -237,6 +257,7 @@ def build_hotel_options_list(
                 rooms_required=selected.rooms_required,
                 nights=selected.nights,
                 rationale=selected.rationale,
+                start_date=start_date,
                 low_multiplier=low_multiplier,
                 high_multiplier=high_multiplier,
                 is_selected=True,
@@ -259,6 +280,7 @@ def build_hotel_options_list(
                     f"Curated {candidate.tier}-tier {candidate.category.replace('_', ' ')} "
                     f"in {candidate.neighborhood}."
                 ),
+                start_date=start_date,
                 low_multiplier=low_multiplier,
                 high_multiplier=high_multiplier,
                 is_cheaper_alternative=False,
@@ -271,26 +293,30 @@ def build_hotel_options_list(
             (
                 h
                 for h in city_candidates
-                if h.record_id not in seen_ids and h.nightly_rate_inr < selected.nightly_rate_inr
+                if h.record_id not in seen_ids
             ),
             key=lambda h: (h.tier != "budget", h.nightly_rate_inr),
         )
-        if cheaper_pool:
-            alt = cheaper_pool[0]
-            options.append(
-                build_hotel_option_summary(
-                    record=alt,
-                    rooms_required=selected.rooms_required,
-                    nights=selected.nights,
-                    rationale=(
-                        f"Budget-saving {alt.tier}-tier alternative "
-                        f"(₹{alt.nightly_rate_inr}/night)."
-                    ),
-                    low_multiplier=low_multiplier,
-                    high_multiplier=high_multiplier,
-                    is_cheaper_alternative=True,
-                )
+        cheaper_filtered = []
+        for cand in cheaper_pool:
+            summary_cand = build_hotel_option_summary(
+                record=cand,
+                rooms_required=selected.rooms_required,
+                nights=selected.nights,
+                rationale=(
+                    f"Budget-saving {cand.tier}-tier alternative "
+                    f"(₹{cand.nightly_rate_inr}/night base)."
+                ),
+                start_date=start_date,
+                low_multiplier=low_multiplier,
+                high_multiplier=high_multiplier,
+                is_cheaper_alternative=True,
             )
+            if summary_cand.nightly_rate_inr < selected.nightly_rate_inr:
+                cheaper_filtered.append(summary_cand)
+                break
+        if cheaper_filtered:
+            options.append(cheaper_filtered[0])
 
     return options
 
@@ -329,14 +355,13 @@ def verify_hotel_selection(
         chosen = min(pool, key=lambda h: h.nightly_rate_inr)
 
     rooms_required = ceil_div(profile.num_travelers, max_guests_per_room)
-    total_hotel = quantize_inr(
-        Decimal(rooms_required) * chosen.nightly_rate_inr * Decimal(profile.nights)
-    )
-    min_night, max_night = compute_nightly_rate_range(
-        chosen.nightly_rate_inr,
+    eff_nightly, min_night, max_night, season = compute_seasonal_hotel_rates(
+        record=chosen,
+        start_date=profile.start_date,
         low_multiplier=low_multiplier,
         high_multiplier=high_multiplier,
     )
+    total_hotel = quantize_inr(Decimal(rooms_required) * eff_nightly * Decimal(profile.nights))
 
     return (
         ValidatedHotelPlan(
@@ -346,9 +371,12 @@ def verify_hotel_selection(
             category=chosen.category,
             tier=chosen.tier,
             neighborhood=chosen.neighborhood,
-            nightly_rate_inr=chosen.nightly_rate_inr,
+            nightly_rate_inr=eff_nightly,
             min_nightly_rate_inr=min_night,
             max_nightly_rate_inr=max_night,
+            nightly_range_inr=[min_night, max_night],
+            season_label=season.label,
+            season_multiplier=season.multiplier,
             rooms_required=rooms_required,
             nights=profile.nights,
             total_hotel_inr=total_hotel,

@@ -286,9 +286,16 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
         </div>
 
         <div className="print-break-inside-avoid min-w-0 rounded-2xl border border-slate-100 bg-white p-5 shadow-traveland-card sm:p-6">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-bold text-[#38424D]">Hotel Selection</h3>
-            <ProvenanceBadge label={hotel.provenance} />
+            <div className="flex items-center gap-2">
+              {hotel.season_label ? (
+                <span className="rounded-full bg-[#EEC41E]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#8A6D05]">
+                  {hotel.season_label}
+                </span>
+              ) : null}
+              <ProvenanceBadge label={hotel.provenance} />
+            </div>
           </div>
           <p className="mt-2 text-sm font-semibold text-[#8A6D05]">
             {hotel.name} ({hotel.neighborhood}) ·{" "}

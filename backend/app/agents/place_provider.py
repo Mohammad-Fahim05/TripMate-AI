@@ -17,6 +17,7 @@ from pydantic import TypeAdapter
 from sqlalchemy import inspect
 from sqlalchemy.orm import sessionmaker
 
+from app.agents.hotel_pricing import osm_baseline_nightly_rate
 from app.core.decimal_utils import quantize_inr
 from app.models.entities import CachedCityCatalog, utc_now
 from app.schemas.catalog import (
@@ -84,9 +85,9 @@ def _is_valid_india_coord(lat: float, lng: float) -> bool:
 
 
 def infer_hotel_classification(
-    tags: dict[str, Any], name: str
+    tags: dict[str, Any], name: str, *, city_slug: str = "tourist_town"
 ) -> tuple[Literal["hotel", "guest_house", "hostel"], StayTier, Decimal]:
-    """Infer hotel category, StayTier, and deterministic baseline INR nightly rate from OSM tags."""
+    """Infer hotel category, StayTier, and city-category baseline INR rate from OSM tags."""
     tourism = str(tags.get("tourism", "hotel")).strip().lower()
     raw_stars = str(tags.get("stars", "")).strip()
     lower_name = name.lower()
@@ -110,10 +111,10 @@ def infer_hotel_classification(
         for kw in ("taj", "oberoi", "itc", "marriott", "hyatt", "radisson", "palace")
     )
     if tourism == "resort" or stars_num >= 4.0 or is_luxury_brand:
-        return category, "comfort", Decimal("5800.00")
+        return category, "comfort", osm_baseline_nightly_rate(city_slug, "comfort")
     if tourism in {"hostel", "guest_house"} or (0 < stars_num <= 2.0):
-        return category, "budget", Decimal("1200.00")
-    return category, "midrange", Decimal("2800.00")
+        return category, "budget", osm_baseline_nightly_rate(city_slug, "budget")
+    return category, "midrange", osm_baseline_nightly_rate(city_slug, "midrange")
 
 
 def _build_synthetic_osm_records(
@@ -133,7 +134,7 @@ def _build_synthetic_osm_records(
             category="guest_house",
             tier="budget",
             neighborhood=f"Central {city_name}",
-            nightly_rate_inr=Decimal("1200.00"),
+            nightly_rate_inr=osm_baseline_nightly_rate(city_slug, "budget"),
             max_guests=2,
             latitude=lat,
             longitude=lng,
@@ -149,7 +150,7 @@ def _build_synthetic_osm_records(
             category="hotel",
             tier="midrange",
             neighborhood=f"City Center, {city_name}",
-            nightly_rate_inr=Decimal("2800.00"),
+            nightly_rate_inr=osm_baseline_nightly_rate(city_slug, "midrange"),
             max_guests=2,
             latitude=round(min(INDIA_MAX_LAT, lat + 0.006), 6),
             longitude=round(min(INDIA_MAX_LON, lng + 0.006), 6),
@@ -165,7 +166,7 @@ def _build_synthetic_osm_records(
             category="hotel",
             tier="comfort",
             neighborhood=f"Heritage Quarter, {city_name}",
-            nightly_rate_inr=Decimal("5800.00"),
+            nightly_rate_inr=osm_baseline_nightly_rate(city_slug, "comfort"),
             max_guests=2,
             latitude=round(max(INDIA_MIN_LAT, lat - 0.006), 6),
             longitude=round(max(INDIA_MIN_LON, lng - 0.006), 6),
@@ -286,7 +287,9 @@ def normalize_overpass_elements(
         record_id = f"osm_{elem_type}_{elem_id}"
 
         if tourism in {"hotel", "guest_house", "hostel", "resort"} and len(hotels) < 12:
-            category, tier, nightly_rate = infer_hotel_classification(tags, name)
+            category, tier, nightly_rate = infer_hotel_classification(
+                tags, name, city_slug=city_slug
+            )
             hotels.append(
                 HotelRecord(
                     record_id=record_id,
