@@ -207,6 +207,11 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
           <p className="mt-3 font-mono text-sm font-bold text-[#38424D]">
             Round-trip group estimate: {formatInr(transport.option.round_trip_group_fare_inr)} (
             {formatDurationHm(transport.option.duration_minutes)} one-way)
+            {transport.option.min_round_trip_inr && transport.option.max_round_trip_inr ? (
+              <span className="ml-2 text-xs font-normal text-[#747E88]">
+                [Band: {formatInrRange(transport.option.min_round_trip_inr, transport.option.max_round_trip_inr)}]
+              </span>
+            ) : null}
           </p>
 
           {rankedOptions.length > 0 ? (
@@ -243,7 +248,15 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                           {formatDurationHm(item.option.duration_minutes)}
                         </td>
                         <td className="px-3 py-2 align-top whitespace-nowrap font-mono font-semibold text-[#38424D]">
-                          {formatInr(item.option.round_trip_group_fare_inr)}
+                          <div>{formatInr(item.option.round_trip_group_fare_inr)}</div>
+                          {item.option.min_round_trip_inr && item.option.max_round_trip_inr ? (
+                            <div className="text-[10px] font-normal text-[#747E88]">
+                              {formatInrRange(
+                                item.option.min_round_trip_inr,
+                                item.option.max_round_trip_inr
+                              )}
+                            </div>
+                          ) : null}
                         </td>
                         <td className="px-3 py-2 align-top">
                           <ProvenanceBadge label={rowBadge.label} detail={rowBadge.detail} />

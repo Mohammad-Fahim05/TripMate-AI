@@ -45,7 +45,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         checkpointer_manager = CheckpointerManager(resolved_settings.db_path)
         data_path = Path(resolved_settings.data_dir) if resolved_settings.data_dir else None
         catalog = load_and_validate_catalog(data_path)
-        transport_provider = build_transport_provider(resolved_settings)
+        transport_provider = build_transport_provider(
+            resolved_settings,
+            session_factory=session_factory,
+        )
 
         app.state.db_engine = engine
         app.state.session_factory = session_factory

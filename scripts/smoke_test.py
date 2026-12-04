@@ -16,7 +16,7 @@ import urllib.request
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-ALLOWED_PROVENANCE = frozenset({"LIVE", "ESTIMATE", "DEMO"})
+ALLOWED_PROVENANCE = frozenset({"LIVE", "ESTIMATE", "DEMO", "VERIFIED", "OSM_ESTIMATE"})
 
 
 def _quantize_inr(value: Any) -> Decimal:

@@ -51,6 +51,7 @@ class DailyTokenTracker:
         self.session_factory = session_factory
         self._lock = threading.Lock()
         self._mem_totals: dict[str, tuple[int, int, int]] = {}
+        self._cap_hit_dates: set[str] = set()
 
     @staticmethod
     def _today_key() -> str:
@@ -82,6 +83,7 @@ class DailyTokenTracker:
             if total_used >= self.max_daily_tokens or (
                 upcoming_prompt_tokens > 0 and projected > self.max_daily_tokens
             ):
+                self._cap_hit_dates.add(today)
                 logger.warning(
                     "daily_llm_token_cap_reached",
                     extra={
@@ -148,7 +150,9 @@ class DailyTokenTracker:
                 "daily_completion_tokens": c_cur,
                 "daily_total_tokens": total_used,
                 "max_daily_tokens": self.max_daily_tokens,
-                "daily_cap_reached": total_used >= self.max_daily_tokens,
+                "daily_cap_reached": (
+                    total_used >= self.max_daily_tokens or today in self._cap_hit_dates
+                ),
             }
 
 

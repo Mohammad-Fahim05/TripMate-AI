@@ -1,0 +1,47 @@
+{
+  "version": "2026.12.2",
+  "reviewed_label": "Reviewed Dec 2026",
+  "last_reviewed": "2026-12-03",
+  "provenance": "ESTIMATE",
+  "currency": "INR",
+  "train": {
+    "speed_kmph": 65,
+    "min_base_fare_inr": "250.00",
+    "sl_per_km_inr": "0.75",
+    "three_ac_per_km_inr": "1.65",
+    "two_ac_per_km_inr": "2.45"
+  },
+  "bus": {
+    "speed_kmph": 50,
+    "min_base_fare_inr": "200.00",
+    "non_ac_per_km_inr": "1.20",
+    "ac_sleeper_volvo_per_km_inr": "2.10"
+  },
+  "cab": {
+    "speed_kmph": 55,
+    "min_base_fare_inr": "1500.00",
+    "hatchback_sedan_per_km_inr": "12.00",
+    "suv_per_km_inr": "16.50",
+    "toll_per_km_inr": "1.60",
+    "max_passengers_per_vehicle": 4
+  },
+  "flight": {
+    "short_max_km": 600,
+    "medium_max_km": 1200,
+    "short_band": {
+      "min_round_trip_per_pax_inr": "5800.00",
+      "max_round_trip_per_pax_inr": "9600.00",
+      "duration_minutes": 120
+    },
+    "medium_band": {
+      "min_round_trip_per_pax_inr": "7500.00",
+      "max_round_trip_per_pax_inr": "12800.00",
+      "duration_minutes": 140
+    },
+    "long_band": {
+      "min_round_trip_per_pax_inr": "9600.00",
+      "max_round_trip_per_pax_inr": "17200.00",
+      "duration_minutes": 165
+    }
+  }
+}

@@ -1,19 +1,95 @@
-"""Deterministic Offline Transport Provider (LocalTransportProvider)."""
+"""Deterministic Formula Transport Provider powered by OSRM DistanceProvider and data/rates.json."""
 
+import json
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Literal, Protocol
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
+from app.agents.distance_provider import DistanceProvider
 from app.core.config import Settings
 from app.core.decimal_utils import ceil_div, quantize_inr
 from app.schemas.catalog import Provenance
 from app.services.catalog_service import TripCatalog
 
-SHORT_DISTANCE_MAX_KM = Decimal("300")
+FLIGHT_MIN_DISTANCE_KM = Decimal("250")
 MEDIUM_DISTANCE_MAX_KM = Decimal("800")
 VALUE_OF_TIME_PER_HR_PER_TRAVELER = Decimal("350.00")
+
+
+class TrainRates(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    speed_kmph: int = Field(gt=0)
+    min_base_fare_inr: Decimal
+    sl_per_km_inr: Decimal
+    three_ac_per_km_inr: Decimal
+    two_ac_per_km_inr: Decimal
+
+
+class BusRates(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    speed_kmph: int = Field(gt=0)
+    min_base_fare_inr: Decimal
+    non_ac_per_km_inr: Decimal
+    ac_sleeper_volvo_per_km_inr: Decimal
+
+
+class CabRates(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    speed_kmph: int = Field(gt=0)
+    min_base_fare_inr: Decimal
+    hatchback_sedan_per_km_inr: Decimal
+    suv_per_km_inr: Decimal
+    toll_per_km_inr: Decimal
+    max_passengers_per_vehicle: int = Field(ge=1)
+
+
+class FlightBandRate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    min_round_trip_per_pax_inr: Decimal
+    max_round_trip_per_pax_inr: Decimal
+    duration_minutes: int = Field(gt=0)
+
+
+class FlightRates(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    short_max_km: int = Field(gt=0)
+    medium_max_km: int = Field(gt=0)
+    short_band: FlightBandRate
+    medium_band: FlightBandRate
+    long_band: FlightBandRate
+
+
+class RatesCard(BaseModel):
+    """Schema-validated Indian transport rate card loaded from data/rates.json."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: str
+    reviewed_label: str
+    last_reviewed: str
+    provenance: Provenance
+    currency: Literal["INR"] = "INR"
+    train: TrainRates
+    bus: BusRates
+    cab: CabRates
+    flight: FlightRates
+
+
+@lru_cache(maxsize=4)
+def load_rates_card(rates_path: Path | None = None) -> RatesCard:
+    """Load and validate transport rate formulas from data/rates.json."""
+    resolved = rates_path or Path(__file__).resolve().parents[3] / "data" / "rates.json"
+    raw = json.loads(resolved.read_text(encoding="utf-8"))
+    return RatesCard.model_validate(raw)
 
 
 @dataclass(frozen=True)
@@ -37,7 +113,7 @@ def format_duration_hm(minutes: int) -> str:
 
 
 class TransportOption(BaseModel):
-    """Normalized transport candidate with explicit schedule and fare provenance."""
+    """Normalized transport candidate with formula ranges and explicit provenance."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -49,10 +125,13 @@ class TransportOption(BaseModel):
     duration_minutes: int
     one_way_group_fare_inr: Decimal
     round_trip_group_fare_inr: Decimal
+    min_round_trip_inr: Decimal | None = None
+    max_round_trip_inr: Decimal | None = None
     currency: Literal["INR"] = "INR"
     schedule_provenance: Provenance
     fare_provenance: Provenance
     source_note: str
+    rationale: str = ""
 
 
 class TransportProvider(Protocol):
@@ -69,7 +148,16 @@ class TransportProvider(Protocol):
 
 
 class LocalTransportProvider:
-    """Offline-first transport provider backed strictly by data/ JSON catalogs."""
+    """Deterministic distance-formula transport provider via DistanceProvider & rates.json."""
+
+    def __init__(
+        self,
+        *,
+        distance_provider: DistanceProvider | None = None,
+        rates_card: RatesCard | None = None,
+    ) -> None:
+        self.distance_provider = distance_provider or DistanceProvider()
+        self.rates_card = rates_card
 
     def get_options(
         self,
@@ -79,152 +167,193 @@ class LocalTransportProvider:
         num_travelers: int,
         catalog: TripCatalog,
     ) -> list[TransportOption]:
-        route = catalog.get_route(origin_city_id, destination_city_id)
-        if route is None:
+        origin_city = catalog.cities_by_id.get(origin_city_id)
+        dest_city = catalog.cities_by_id.get(destination_city_id)
+        if origin_city is None or dest_city is None or origin_city_id == destination_city_id:
             return []
+
+        rates = self.rates_card or load_rates_card()
+        dist_res = self.distance_provider.get_distance(
+            origin_city_id=origin_city_id,
+            destination_city_id=destination_city_id,
+            origin_lat=origin_city.latitude,
+            origin_lng=origin_city.longitude,
+            dest_lat=dest_city.latitude,
+            dest_lng=dest_city.longitude,
+        )
+        distance_km = dist_res.distance_km
+        source_tag = "OSRM" if dist_res.distance_source == "osrm" else "Haversine x1.25"
+        km_display = f"~{int(round(float(distance_km)))} km via {source_tag}"
+        pax = Decimal(num_travelers)
 
         options: list[TransportOption] = []
 
-        # 1. Curated train routes (DEMO schedule, ESTIMATE fare)
-        for train in catalog.transport_options.train_routes:
-            if (
-                train.origin_city_id == origin_city_id
-                and train.destination_city_id == destination_city_id
-            ):
-                one_way = quantize_inr(train.estimated_fare_inr * Decimal(num_travelers))
-                round_trip = quantize_inr(one_way * Decimal("2"))
-                options.append(
-                    TransportOption(
-                        record_id=train.record_id,
-                        mode="train",
-                        label=f"{train.train_name} ({train.travel_class})",
-                        origin_city_id=origin_city_id,
-                        destination_city_id=destination_city_id,
-                        duration_minutes=train.duration_minutes,
-                        one_way_group_fare_inr=one_way,
-                        round_trip_group_fare_inr=round_trip,
-                        schedule_provenance="DEMO",
-                        fare_provenance="ESTIMATE",
-                        source_note=train.source_note,
-                    )
-                )
+        # 1. Train (3AC point estimate; SL to 2AC range; 65 km/h)
+        tr = rates.train
+        train_one_sl = max(tr.min_base_fare_inr, quantize_inr(distance_km * tr.sl_per_km_inr))
+        train_one_3ac = max(
+            tr.min_base_fare_inr, quantize_inr(distance_km * tr.three_ac_per_km_inr)
+        )
+        train_one_2ac = max(
+            tr.min_base_fare_inr, quantize_inr(distance_km * tr.two_ac_per_km_inr)
+        )
+        train_one_group = quantize_inr(train_one_3ac * pax)
+        train_dur = max(45, int(round((float(distance_km) / tr.speed_kmph) * 60.0)))
+        options.append(
+            TransportOption(
+                record_id=f"rate_train_3ac_{origin_city_id}_{destination_city_id}",
+                mode="train",
+                label=f"Intercity Express Train · 3AC ({km_display})",
+                origin_city_id=origin_city_id,
+                destination_city_id=destination_city_id,
+                duration_minutes=train_dur,
+                one_way_group_fare_inr=train_one_group,
+                round_trip_group_fare_inr=quantize_inr(train_one_group * Decimal("2")),
+                min_round_trip_inr=quantize_inr(train_one_sl * pax * Decimal("2")),
+                max_round_trip_inr=quantize_inr(train_one_2ac * pax * Decimal("2")),
+                schedule_provenance="ESTIMATE",
+                fare_provenance="ESTIMATE",
+                source_note=(
+                    f"{rates.reviewed_label} · {km_display} · 3AC class rate (SL–2AC range)"
+                ),
+                rationale=(
+                    f"{km_display} · 3AC class rate (₹{tr.three_ac_per_km_inr}/km, "
+                    f"SL ₹{tr.sl_per_km_inr}–2AC ₹{tr.two_ac_per_km_inr}/km)"
+                ),
+            )
+        )
 
-        # 2. Per-km bus and cab options (ESTIMATE schedule, ESTIMATE fare)
-        for rate in catalog.transport_options.per_km_rates:
-            one_way_unit = rate.base_fare_inr + (route.distance_km * rate.rate_per_km_inr)
-            if one_way_unit < rate.min_fare_inr:
-                one_way_unit = rate.min_fare_inr
-            units = ceil_div(num_travelers, rate.max_passengers_per_vehicle)
-            one_way = quantize_inr(one_way_unit * Decimal(units))
-            round_trip = quantize_inr(one_way * Decimal("2"))
-            dur_min = max(30, int((float(route.distance_km) / rate.average_speed_kmph) * 60))
+        # 2. Bus (AC Sleeper/Volvo point estimate; Non-AC to AC range; 50 km/h)
+        bs = rates.bus
+        bus_one_non_ac = max(
+            bs.min_base_fare_inr, quantize_inr(distance_km * bs.non_ac_per_km_inr)
+        )
+        bus_one_ac = max(
+            bs.min_base_fare_inr, quantize_inr(distance_km * bs.ac_sleeper_volvo_per_km_inr)
+        )
+        bus_one_group = quantize_inr(bus_one_ac * pax)
+        bus_dur = max(45, int(round((float(distance_km) / bs.speed_kmph) * 60.0)))
+        options.append(
+            TransportOption(
+                record_id=f"rate_bus_ac_{origin_city_id}_{destination_city_id}",
+                mode="bus",
+                label=f"AC Sleeper / Volvo Bus ({km_display})",
+                origin_city_id=origin_city_id,
+                destination_city_id=destination_city_id,
+                duration_minutes=bus_dur,
+                one_way_group_fare_inr=bus_one_group,
+                round_trip_group_fare_inr=quantize_inr(bus_one_group * Decimal("2")),
+                min_round_trip_inr=quantize_inr(bus_one_non_ac * pax * Decimal("2")),
+                max_round_trip_inr=quantize_inr(bus_one_ac * pax * Decimal("2")),
+                schedule_provenance="ESTIMATE",
+                fare_provenance="ESTIMATE",
+                source_note=(
+                    f"{rates.reviewed_label} · {km_display} · AC Sleeper/Volvo (Non-AC–AC range)"
+                ),
+                rationale=(
+                    f"{km_display} · AC Volvo rate (₹{bs.ac_sleeper_volvo_per_km_inr}/km, "
+                    f"Non-AC from ₹{bs.non_ac_per_km_inr}/km)"
+                ),
+            )
+        )
+
+        # 3. Private Cab (Hatchback/Sedan + tolls point estimate; Sedan to SUV range; 55 km/h)
+        cb = rates.cab
+        vehicles = ceil_div(num_travelers, cb.max_passengers_per_vehicle)
+        cab_one_sedan = max(
+            cb.min_base_fare_inr,
+            quantize_inr(distance_km * (cb.hatchback_sedan_per_km_inr + cb.toll_per_km_inr)),
+        )
+        cab_one_suv = max(
+            cb.min_base_fare_inr,
+            quantize_inr(distance_km * (cb.suv_per_km_inr + cb.toll_per_km_inr)),
+        )
+        cab_one_group = quantize_inr(cab_one_sedan * Decimal(vehicles))
+        cab_dur = max(30, int(round((float(distance_km) / cb.speed_kmph) * 60.0)))
+        veh_label = f"{vehicles} vehicle" if vehicles == 1 else f"{vehicles} vehicles"
+        options.append(
+            TransportOption(
+                record_id=f"rate_cab_sedan_{origin_city_id}_{destination_city_id}",
+                mode="cab",
+                label=f"Private Intercity Cab · Sedan ({km_display})",
+                origin_city_id=origin_city_id,
+                destination_city_id=destination_city_id,
+                duration_minutes=cab_dur,
+                one_way_group_fare_inr=cab_one_group,
+                round_trip_group_fare_inr=quantize_inr(cab_one_group * Decimal("2")),
+                min_round_trip_inr=quantize_inr(cab_one_sedan * Decimal(vehicles) * Decimal("2")),
+                max_round_trip_inr=quantize_inr(cab_one_suv * Decimal(vehicles) * Decimal("2")),
+                schedule_provenance="ESTIMATE",
+                fare_provenance="ESTIMATE",
+                source_note=(
+                    f"{rates.reviewed_label} · {km_display} · Sedan/SUV rate incl. "
+                    f"₹{cb.toll_per_km_inr}/km tolls ({veh_label})"
+                ),
+                rationale=(
+                    f"{km_display} · Sedan ₹{cb.hatchback_sedan_per_km_inr}/km + "
+                    f"₹{cb.toll_per_km_inr}/km tolls ({veh_label})"
+                ),
+            )
+        )
+
+        # 4. Flight (short 250-600, medium 600-1200, long >1200 band; excluded < 250 km)
+        if distance_km >= FLIGHT_MIN_DISTANCE_KM:
+            fl = rates.flight
+            if distance_km < Decimal(fl.short_max_km):
+                band = fl.short_band
+                band_name = "short-haul <600 km"
+            elif distance_km <= Decimal(fl.medium_max_km):
+                band = fl.medium_band
+                band_name = "medium-haul 600–1200 km"
+            else:
+                band = fl.long_band
+                band_name = "long-haul >1200 km"
+
+            fl_min_rt = quantize_inr(band.min_round_trip_per_pax_inr * pax)
+            fl_max_rt = quantize_inr(band.max_round_trip_per_pax_inr * pax)
+            fl_point_rt = quantize_inr((fl_min_rt + fl_max_rt) / Decimal("2"))
             options.append(
                 TransportOption(
-                    record_id=f"{rate.record_id}_{origin_city_id}_{destination_city_id}",
-                    mode=rate.mode,
+                    record_id=f"rate_flight_band_{origin_city_id}_{destination_city_id}",
+                    mode="flight",
                     label=(
-                        f"Intercity {'AC Bus' if rate.mode == 'bus' else 'Sedan Cab'} "
-                        f"({route.distance_km} km)"
+                        f"Domestic Economy Flight ({origin_city.airport_iata} -> "
+                        f"{dest_city.airport_iata})"
                     ),
                     origin_city_id=origin_city_id,
                     destination_city_id=destination_city_id,
-                    duration_minutes=dur_min,
-                    one_way_group_fare_inr=one_way,
-                    round_trip_group_fare_inr=round_trip,
+                    duration_minutes=band.duration_minutes,
+                    one_way_group_fare_inr=quantize_inr(fl_point_rt / Decimal("2")),
+                    round_trip_group_fare_inr=fl_point_rt,
+                    min_round_trip_inr=fl_min_rt,
+                    max_round_trip_inr=fl_max_rt,
                     schedule_provenance="ESTIMATE",
                     fare_provenance="ESTIMATE",
-                    source_note=rate.source_note,
+                    source_note=(
+                        f"{rates.reviewed_label} · {km_display} · {band_name} fare band "
+                        "incl. ~2h flight + airport buffer"
+                    ),
+                    rationale=(
+                        f"{km_display} · {band_name} domestic airfare band "
+                        f"(₹{fl_min_rt}–₹{fl_max_rt} round-trip)"
+                    ),
                 )
             )
-
-        # 3. OpenFlights route existence (DEMO route discovery, ESTIMATE fare)
-        for flight in catalog.transport_options.flight_routes:
-            if (
-                flight.origin_city_id == origin_city_id
-                and flight.destination_city_id == destination_city_id
-                and flight.has_direct_route
-            ):
-                one_way = quantize_inr(flight.estimated_base_fare_inr * Decimal(num_travelers))
-                round_trip = quantize_inr(one_way * Decimal("2"))
-                flight_dur = max(
-                    55,
-                    min(210, int(round((float(route.distance_km) * 0.77 / 780.0) * 60 + 48))),
-                )
-                options.append(
-                    TransportOption(
-                        record_id=flight.record_id,
-                        mode="flight",
-                        label=f"Direct Flight ({flight.origin_iata} -> {flight.destination_iata})",
-                        origin_city_id=origin_city_id,
-                        destination_city_id=destination_city_id,
-                        duration_minutes=flight_dur,
-                        one_way_group_fare_inr=one_way,
-                        round_trip_group_fare_inr=round_trip,
-                        schedule_provenance="DEMO",
-                        fare_provenance="ESTIMATE",
-                        source_note=flight.source_note,
-                    )
-                )
-
-        # 4. Dynamic Indian city-pair rail/flight baseline estimates when route is synthesized
-        if route.route_id.startswith("dyn_route_"):
-            has_train = any(opt.mode == "train" for opt in options)
-            if not has_train:
-                one_way_train = quantize_inr(
-                    max(Decimal("450.00"), route.distance_km * Decimal("1.40"))
-                    * Decimal(num_travelers)
-                )
-                train_dur = max(60, int(round((float(route.distance_km) / 65.0) * 60)))
-                options.append(
-                    TransportOption(
-                        record_id=f"est_train_{origin_city_id}_{destination_city_id}",
-                        mode="train",
-                        label=f"Intercity Express Train (~{route.distance_km} km)",
-                        origin_city_id=origin_city_id,
-                        destination_city_id=destination_city_id,
-                        duration_minutes=train_dur,
-                        one_way_group_fare_inr=one_way_train,
-                        round_trip_group_fare_inr=quantize_inr(one_way_train * Decimal("2")),
-                        schedule_provenance="ESTIMATE",
-                        fare_provenance="ESTIMATE",
-                        source_note=(
-                            "Estimated Indian Railways 3AC/CC intercity fare based on distance"
-                        ),
-                    )
-                )
-            has_flight = any(opt.mode == "flight" for opt in options)
-            if not has_flight and route.distance_km >= Decimal("350"):
-                one_way_flight = quantize_inr(
-                    max(Decimal("3800.00"), route.distance_km * Decimal("4.20"))
-                    * Decimal(num_travelers)
-                )
-                flight_dur = max(
-                    55,
-                    min(210, int(round((float(route.distance_km) * 0.77 / 750.0) * 60 + 48))),
-                )
-                options.append(
-                    TransportOption(
-                        record_id=f"est_flight_{origin_city_id}_{destination_city_id}",
-                        mode="flight",
-                        label=f"Domestic Economy Flight (~{route.distance_km} km)",
-                        origin_city_id=origin_city_id,
-                        destination_city_id=destination_city_id,
-                        duration_minutes=flight_dur,
-                        one_way_group_fare_inr=one_way_flight,
-                        round_trip_group_fare_inr=quantize_inr(one_way_flight * Decimal("2")),
-                        schedule_provenance="ESTIMATE",
-                        fare_provenance="ESTIMATE",
-                        source_note="Estimated domestic economy airfare based on corridor distance",
-                    )
-                )
 
         return options
 
 
-def build_transport_provider(settings: Settings) -> TransportProvider:
-    """Construct the offline transport provider from runtime settings."""
+def build_transport_provider(
+    settings: Settings,
+    *,
+    session_factory: Any = None,
+) -> TransportProvider:
+    """Construct formula-driven transport provider wired to DistanceProvider & data/rates.json."""
     _ = settings
-    return LocalTransportProvider()
+    return LocalTransportProvider(
+        distance_provider=DistanceProvider(session_factory=session_factory),
+        rates_card=load_rates_card(),
+    )
 
 
 def apply_transport_policy(
@@ -237,14 +366,14 @@ def apply_transport_policy(
 ) -> tuple[list[TransportOption], list[str], int | None]:
     """Filter transport options by deterministic distance-band rules before any LLM sees them.
 
-    - ``< 300 km``: allows bus, cab, train (unless user explicitly picked only flight).
-    - ``300-800 km``: prefers train & flight; bus/cab allowed when inside allowed_modes.
+    - ``< 250 km``: excludes flight (unless flight is the only allowed mode); allows bus/cab/train.
+    - ``250-800 km``: allows train, flight, bus, and cab.
     - ``> 800 km``: allows flight & train, excluding bus/cab unless explicitly bus/cab-only.
     """
     bus_or_cab_only = bool(allowed_modes) and allowed_modes.issubset({"bus", "cab"})
     flight_only = allowed_modes == {"flight"}
 
-    if distance_km < SHORT_DISTANCE_MAX_KM:
+    if distance_km < FLIGHT_MIN_DISTANCE_KM:
         band_modes = {"flight"} if flight_only else {"bus", "cab", "train"}
     elif distance_km <= MEDIUM_DISTANCE_MAX_KM:
         band_modes = {"train", "flight", "bus", "cab"}
@@ -262,7 +391,7 @@ def apply_transport_policy(
             approx_bus_mins = (
                 bus_opt.duration_minutes
                 if bus_opt is not None
-                else max(60, int(round(float(distance_km) / 55.0 * 60)))
+                else max(60, int(round(float(distance_km) / 50.0 * 60)))
             )
             excluded_bus_hours = max(1, int(round(approx_bus_mins / 60.0)))
             dist_label = f"{int(round(float(distance_km))):,}"
@@ -275,13 +404,14 @@ def apply_transport_policy(
 
 
 def _mode_comfort_penalty(mode: str, distance_km: Decimal) -> Decimal:
+    short_threshold = Decimal("300")
     if mode == "flight":
         return Decimal("0.00")
     if mode == "train":
         return Decimal("300.00")
     if mode == "cab":
-        return Decimal("700.00") if distance_km < SHORT_DISTANCE_MAX_KM else Decimal("3500.00")
-    return Decimal("1200.00") if distance_km < SHORT_DISTANCE_MAX_KM else Decimal("4500.00")
+        return Decimal("700.00") if distance_km < short_threshold else Decimal("3500.00")
+    return Decimal("1200.00") if distance_km < short_threshold else Decimal("4500.00")
 
 
 def score_and_rank_transport_options(
@@ -325,6 +455,7 @@ def score_and_rank_transport_options(
     for idx, (score, opt) in enumerate(scored_raw, start=1):
         dur_str = format_duration_hm(opt.duration_minutes)
         others = [o for _s, o in scored_raw if o.record_id != opt.record_id]
+        formula_suffix = f" · {opt.rationale}" if opt.rationale else ""
 
         if idx == 1:
             if opt.record_id == fastest.record_id and others:
@@ -334,13 +465,13 @@ def score_and_rank_transport_options(
                     vs_part += f" (~{excluded_bus_hours}h bus excluded)"
                 reason = (
                     f"Fastest option: {dur_str} {opt.mode}{vs_part} "
-                    f"for {dist_label} km {origin_name}–{destination_name} route"
+                    f"for {dist_label} km {origin_name}–{destination_name} route{formula_suffix}"
                 )
             elif others:
                 reason = (
                     f"Recommended balance: {dur_str} {opt.mode} "
                     f"(round-trip INR {opt.round_trip_group_fare_inr}) "
-                    f"for {dist_label} km {origin_name}–{destination_name} route"
+                    f"for {dist_label} km {origin_name}–{destination_name} route{formula_suffix}"
                 )
             else:
                 bus_note = (
@@ -350,7 +481,7 @@ def score_and_rank_transport_options(
                 )
                 reason = (
                     f"Best available mode: {dur_str} {opt.mode}{bus_note} "
-                    f"for {dist_label} km {origin_name}–{destination_name} route"
+                    f"for {dist_label} km {origin_name}–{destination_name} route{formula_suffix}"
                 )
         elif opt.round_trip_group_fare_inr < best_opt.round_trip_group_fare_inr:
             savings = quantize_inr(
@@ -359,20 +490,21 @@ def score_and_rank_transport_options(
             reason = (
                 f"Lowest-fare alternative: {dur_str} {opt.mode} saves INR {savings} "
                 f"vs {best_opt.mode} ({format_duration_hm(best_opt.duration_minutes)}) "
-                f"for {dist_label} km {origin_name}–{destination_name} route"
+                f"for {dist_label} km {origin_name}–{destination_name} route{formula_suffix}"
             )
         elif opt.record_id == cheapest.record_id:
             reason = (
                 f"Budget option: {dur_str} {opt.mode} at round-trip INR "
                 f"{opt.round_trip_group_fare_inr} for {dist_label} km "
-                f"{origin_name}–{destination_name} route"
+                f"{origin_name}–{destination_name} route{formula_suffix}"
             )
         else:
             best_dur_str = format_duration_hm(best_opt.duration_minutes)
             reason = (
                 f"Alternative option: {dur_str} {opt.mode} at round-trip INR "
                 f"{opt.round_trip_group_fare_inr} vs {best_dur_str} "
-                f"{best_opt.mode} for {dist_label} km {origin_name}–{destination_name} route"
+                f"{best_opt.mode} for {dist_label} km "
+                f"{origin_name}–{destination_name} route{formula_suffix}"
             )
 
         ranked.append(

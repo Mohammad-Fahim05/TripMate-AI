@@ -134,10 +134,13 @@ export interface TransportOption {
   duration_minutes: number;
   one_way_group_fare_inr: string;
   round_trip_group_fare_inr: string;
+  min_round_trip_inr?: string | null;
+  max_round_trip_inr?: string | null;
   currency: "INR";
   schedule_provenance: Provenance;
   fare_provenance: Provenance;
   source_note: string;
+  rationale?: string;
 }
 
 export interface ValidatedTransportPlan {

@@ -60,13 +60,17 @@ def _verify_grounding(plan: dict[str, Any], catalog: TripCatalog) -> bool:
 
     t_opt = plan["transport"]["option"]
     t_id = t_opt["record_id"]
-    if t_opt["mode"] == "train" and t_id not in valid_trains:
-        return False
-    if t_opt["mode"] == "flight" and t_id not in valid_flights:
-        return False
-    if t_opt["mode"] in {"bus", "cab"} and not (
-        t_id.startswith("rate_bus_intercity_") or t_id.startswith("rate_cab_intercity_")
+    if t_opt["mode"] == "train" and not (
+        t_id in valid_trains or t_id.startswith("rate_train_")
     ):
+        return False
+    if t_opt["mode"] == "flight" and not (
+        t_id in valid_flights or t_id.startswith("rate_flight_")
+    ):
+        return False
+    if t_opt["mode"] == "bus" and not t_id.startswith("rate_bus_"):
+        return False
+    if t_opt["mode"] == "cab" and not t_id.startswith("rate_cab_"):
         return False
 
     for day in plan["itinerary"]["days"]:

@@ -165,3 +165,19 @@ class CachedCityCatalog(Base):
     fetched_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )
+
+
+class CachedRouteModel(Base):
+    """Persistent SQLite cache for OSRM / Haversine inter-city road distances."""
+
+    __tablename__ = "cached_routes"
+
+    route_key: Mapped[str] = mapped_column(String(160), primary_key=True)
+    origin_city_id: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
+    destination_city_id: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
+    distance_km: Mapped[float] = mapped_column(Float, nullable=False)
+    duration_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
+    distance_source: Mapped[str] = mapped_column(String(32), nullable=False, default="osrm")
+    fetched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
