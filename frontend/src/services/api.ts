@@ -1,4 +1,4 @@
-import type { ApiErrorPayload, HealthResponse } from "../types/health";
+import type { ApiErrorPayload } from "../types/health";
 import type {
   AttractionSummary,
   CatalogEstimateResponse,
@@ -62,17 +62,6 @@ async function parseErrorResponse(response: Response, fallbackMessage: string): 
   }
 
   throw new ApiClientError(message, response.status, code, requestId, details);
-}
-
-export async function fetchHealth(): Promise<HealthResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/health`, {
-    method: "GET",
-    headers: { Accept: "application/json" },
-  });
-  if (!response.ok) {
-    return parseErrorResponse(response, `Health check failed with status ${response.status}`);
-  }
-  return (await response.json()) as HealthResponse;
 }
 
 export async function fetchDestinations(): Promise<DestinationSummary[]> {

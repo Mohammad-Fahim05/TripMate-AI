@@ -20,7 +20,7 @@ TripMate AI is an India trip planner that builds realistic multi-day itineraries
 ```text
 backend/     FastAPI API, SQLite/Alembic models, guardrails, budget & LangGraph pipeline
 data/        Offline JSON catalogs for cities, hotels, attractions, routes, transport & costs
-evals/       18-scenario evaluation suite definitions
+evals/       Evaluation suite definitions and scenarios
 frontend/    React + TypeScript + Tailwind UI, Vite config, Nginx config & Playwright E2E
 scripts/     Catalog validator, evaluation runner, SQLite backup & smoke test scripts
 tests/       Backend unit and integration tests
