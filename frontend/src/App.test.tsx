@@ -6,6 +6,7 @@ import { JobProgressPanel } from "./components/JobProgressPanel";
 import { ProvenanceBadge } from "./components/ProvenanceBadge";
 import { TripPlanResult } from "./components/TripPlanResult";
 import { computeJobPollingDelay } from "./hooks/useTripPlanner";
+import { buildHotelBookingUrl, buildTransportBookingUrl } from "./utils/bookingLinks";
 import type { HealthResponse } from "./types/health";
 import type {
   DestinationSummary,
@@ -1124,5 +1125,67 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     await waitFor(() => {
       expect(scrollIntoViewMock).toHaveBeenCalledWith({ behavior: "smooth" });
     });
+  });
+
+  it("builds external booking deep-links safely and renders INR ranges with Check live price links", () => {
+    expect(
+      buildTransportBookingUrl({
+        mode: "train",
+        originCity: "Delhi",
+        destinationCity: "Jaipur",
+        startDate: "2026-12-10",
+      })
+    ).toBe("https://www.irctc.co.in/nget/train-search");
+
+    const flightUrl = buildTransportBookingUrl({
+      mode: "flight",
+      originCity: "Delhi",
+      destinationCity: "Goa",
+      startDate: "2026-12-10",
+    });
+    expect(flightUrl).toContain("https://www.google.com/travel/flights?");
+    expect(flightUrl).toContain("Delhi");
+    expect(flightUrl).toContain("Goa");
+    expect(flightUrl).toContain("2026-12-10");
+
+    const hotelUrl = buildHotelBookingUrl({
+      hotelName: "Moustache Hostel",
+      city: "Jaipur",
+      startDate: "2026-12-10",
+      endDate: "2026-12-12",
+      travelers: 2,
+    });
+    expect(hotelUrl).toContain("https://www.booking.com/searchresults.html?");
+    expect(hotelUrl).toContain("checkin=2026-12-10");
+    expect(hotelUrl).toContain("checkout=2026-12-12");
+    expect(hotelUrl).toContain("group_adults=2");
+
+    const queryClient = new QueryClient();
+    const detailWithRanges: TripPlanDetailResponse = {
+      ...MOCK_PLAN_DETAIL,
+      plan: {
+        ...MOCK_PLAN_DETAIL.plan,
+        hotel: {
+          ...MOCK_PLAN_DETAIL.plan.hotel,
+          min_nightly_rate_inr: "855.00",
+          max_nightly_rate_inr: "1093.00",
+          nightly_range_inr: ["855.00", "1093.00"],
+          season_label: "Peak Season (+25%)",
+        },
+      },
+    };
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TripPlanResult detail={detailWithRanges} />
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByText("Peak Season (+25%)")).toBeInTheDocument();
+    const links = screen.getAllByRole("link", { name: /Check live price/i });
+    expect(links.length).toBeGreaterThanOrEqual(3);
+    for (const link of links) {
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    }
   });
 });

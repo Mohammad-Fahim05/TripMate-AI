@@ -16,6 +16,7 @@ import type {
   ValidatedItineraryDay,
 } from "../types/trip";
 import { formatActivityEntryFee, formatInr, formatInrRange } from "../utils/currency";
+import { buildHotelBookingUrl, buildTransportBookingUrl } from "../utils/bookingLinks";
 import { BudgetBreakdownChart } from "./BudgetBreakdownChart";
 import { ProvenanceBadge } from "./ProvenanceBadge";
 import { TripMap } from "./TripMap";
@@ -40,6 +41,31 @@ function resolveTransportBadge(option: TransportOption): { label: Provenance; de
     label,
     detail: `Schedule: ${option.schedule_provenance} · Fare: ${option.fare_provenance}`,
   };
+}
+
+function formatTransportRangeLabel(
+  pointInr: string,
+  minInr?: string | null,
+  maxInr?: string | null
+): string {
+  if (minInr && maxInr) {
+    return `${formatInrRange(minInr, maxInr)} (estimate)`;
+  }
+  const base = Number(pointInr) || 0;
+  return `${formatInrRange(base * 0.9, base * 1.15)} (estimate)`;
+}
+
+function formatHotelStayRangeLabel(
+  nightlyPoint: string,
+  rooms: number,
+  nights: number,
+  minNightly?: string | null,
+  maxNightly?: string | null
+): string {
+  const nMin = minNightly ? Number(minNightly) : (Number(nightlyPoint) || 0) * 0.9;
+  const nMax = maxNightly ? Number(maxNightly) : (Number(nightlyPoint) || 0) * 1.15;
+  const mult = Math.max(1, rooms) * Math.max(1, nights);
+  return `${formatInrRange(nMin * mult, nMax * mult)} (estimate)`;
 }
 
 function formatUserWarning(warning: string): string {
@@ -204,15 +230,32 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
           </div>
           <p className="mt-2 text-sm font-semibold text-[#8A6D05]">{transport.option.label}</p>
           <p className="mt-1 text-xs text-[#747E88]">{transport.rationale}</p>
-          <p className="mt-3 font-mono text-sm font-bold text-[#38424D]">
-            Round-trip group estimate: {formatInr(transport.option.round_trip_group_fare_inr)} (
-            {formatDurationHm(transport.option.duration_minutes)} one-way)
-            {transport.option.min_round_trip_inr && transport.option.max_round_trip_inr ? (
-              <span className="ml-2 text-xs font-normal text-[#747E88]">
-                [Band: {formatInrRange(transport.option.min_round_trip_inr, transport.option.max_round_trip_inr)}]
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="font-mono text-sm font-bold text-[#38424D]">
+              {formatTransportRangeLabel(
+                transport.option.round_trip_group_fare_inr,
+                transport.option.min_round_trip_inr,
+                transport.option.max_round_trip_inr
+              )}{" "}
+              <span className="text-xs font-normal text-[#747E88]">
+                ({formatDurationHm(transport.option.duration_minutes)} one-way · base{" "}
+                {formatInr(transport.option.round_trip_group_fare_inr)})
               </span>
-            ) : null}
-          </p>
+            </p>
+            <a
+              href={buildTransportBookingUrl({
+                mode: transport.option.mode,
+                originCity: plan.origin_city_name,
+                destinationCity: plan.destination_city_name,
+                startDate: plan.start_date,
+              })}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="no-print inline-flex items-center rounded-full border border-[#38424D]/25 bg-[#F9FAFB] px-3 py-1 text-[11px] font-semibold text-[#38424D] transition hover:border-[#EEC41E] hover:bg-[#EEC41E]/20 focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
+            >
+              Check live price →
+            </a>
+          </div>
 
           {rankedOptions.length > 0 ? (
             <div className="mt-4 overflow-x-auto rounded-xl border border-slate-100">
@@ -248,15 +291,26 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                           {formatDurationHm(item.option.duration_minutes)}
                         </td>
                         <td className="px-3 py-2 align-top whitespace-nowrap font-mono font-semibold text-[#38424D]">
-                          <div>{formatInr(item.option.round_trip_group_fare_inr)}</div>
-                          {item.option.min_round_trip_inr && item.option.max_round_trip_inr ? (
-                            <div className="text-[10px] font-normal text-[#747E88]">
-                              {formatInrRange(
-                                item.option.min_round_trip_inr,
-                                item.option.max_round_trip_inr
-                              )}
-                            </div>
-                          ) : null}
+                          <div>
+                            {formatTransportRangeLabel(
+                              item.option.round_trip_group_fare_inr,
+                              item.option.min_round_trip_inr,
+                              item.option.max_round_trip_inr
+                            )}
+                          </div>
+                          <a
+                            href={buildTransportBookingUrl({
+                              mode: item.option.mode,
+                              originCity: plan.origin_city_name,
+                              destinationCity: plan.destination_city_name,
+                              startDate: plan.start_date,
+                            })}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="no-print mt-1 inline-block font-sans text-[10px] font-semibold text-[#8A6D05] underline decoration-[#EEC41E] underline-offset-2 hover:text-[#38424D]"
+                          >
+                            Check live price →
+                          </a>
                         </td>
                         <td className="px-3 py-2 align-top">
                           <ProvenanceBadge label={rowBadge.label} detail={rowBadge.detail} />
@@ -302,14 +356,36 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
             <span className="capitalize">{hotel.tier}</span>
           </p>
           <p className="mt-1 text-xs text-[#747E88]">{hotel.rationale}</p>
-          <p className="mt-3 font-mono text-sm font-bold text-[#38424D]">
-            {hotel.min_nightly_rate_inr && hotel.max_nightly_rate_inr
-              ? `${formatInrRange(hotel.min_nightly_rate_inr, hotel.max_nightly_rate_inr)}/night (base ${formatInr(hotel.nightly_rate_inr)})`
-              : `${formatInr(hotel.nightly_rate_inr)}/night`}{" "}
-            × {hotel.rooms_required} {hotel.rooms_required === 1 ? "room" : "rooms"} ×{" "}
-            {hotel.nights} {hotel.nights === 1 ? "night" : "nights"} ={" "}
-            {formatInr(hotel.total_hotel_inr)}
-          </p>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="font-mono text-sm font-bold text-[#38424D]">
+              {formatHotelStayRangeLabel(
+                hotel.nightly_rate_inr,
+                hotel.rooms_required,
+                hotel.nights,
+                hotel.nightly_range_inr?.[0] ?? hotel.min_nightly_rate_inr,
+                hotel.nightly_range_inr?.[1] ?? hotel.max_nightly_rate_inr
+              )}{" "}
+              <span className="text-xs font-normal text-[#747E88]">
+                ({hotel.rooms_required} {hotel.rooms_required === 1 ? "room" : "rooms"} ×{" "}
+                {hotel.nights} {hotel.nights === 1 ? "night" : "nights"} · point{" "}
+                {formatInr(hotel.total_hotel_inr)})
+              </span>
+            </p>
+            <a
+              href={buildHotelBookingUrl({
+                hotelName: hotel.name,
+                city: plan.destination_city_name,
+                startDate: plan.start_date,
+                endDate: plan.end_date,
+                travelers: plan.num_travelers,
+              })}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="no-print inline-flex items-center rounded-full border border-[#38424D]/25 bg-[#F9FAFB] px-3 py-1 text-[11px] font-semibold text-[#38424D] transition hover:border-[#EEC41E] hover:bg-[#EEC41E]/20 focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
+            >
+              Check live price →
+            </a>
+          </div>
 
           {hotelOptions.length > 0 ? (
             <div className="mt-4 overflow-x-auto rounded-xl border border-slate-100">
@@ -345,10 +421,40 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                           <p className="text-[11px] text-[#747E88]">{opt.neighborhood}</p>
                         </td>
                         <td className="px-3 py-2 align-top whitespace-nowrap font-mono text-[#38424D]">
-                          {formatInrRange(opt.min_nightly_rate_inr, opt.max_nightly_rate_inr)}
+                          <div>
+                            {formatInrRange(
+                              opt.nightly_range_inr?.[0] ?? opt.min_nightly_rate_inr,
+                              opt.nightly_range_inr?.[1] ?? opt.max_nightly_rate_inr
+                            )}
+                          </div>
+                          <div className="mt-1 flex items-center gap-1 font-sans">
+                            <ProvenanceBadge label={opt.provenance} />
+                          </div>
                         </td>
                         <td className="px-3 py-2 align-top whitespace-nowrap font-mono font-semibold text-[#38424D]">
-                          {formatInr(opt.total_hotel_inr)}
+                          <div>
+                            {formatHotelStayRangeLabel(
+                              opt.nightly_rate_inr,
+                              hotel.rooms_required,
+                              hotel.nights,
+                              opt.nightly_range_inr?.[0] ?? opt.min_nightly_rate_inr,
+                              opt.nightly_range_inr?.[1] ?? opt.max_nightly_rate_inr
+                            )}
+                          </div>
+                          <a
+                            href={buildHotelBookingUrl({
+                              hotelName: opt.name,
+                              city: plan.destination_city_name,
+                              startDate: plan.start_date,
+                              endDate: plan.end_date,
+                              travelers: plan.num_travelers,
+                            })}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="no-print mt-1 inline-block font-sans text-[10px] font-semibold text-[#8A6D05] underline decoration-[#EEC41E] underline-offset-2 hover:text-[#38424D]"
+                          >
+                            Check live price →
+                          </a>
                         </td>
                         <td className="no-print px-3 py-2 align-top text-right">
                           <button
