@@ -17,7 +17,7 @@ import {
 } from "./hooks/useTripPlanner";
 import type { TripPlanCreateRequest } from "./types/trip";
 
-export function AppShell() {
+function AppShell() {
   const queryClient = useQueryClient();
   const [destinationCity, setDestinationCity] = useState("Jaipur");
   const [activeJobId, setActiveJobId] = useState<string | null>(null);

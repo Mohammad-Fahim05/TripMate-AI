@@ -91,7 +91,7 @@ export async function fetchCityAttractions(cityId: string): Promise<AttractionSu
   return (await response.json()) as AttractionSummary[];
 }
 
-export async function ensureSession(): Promise<SessionInfoResponse> {
+async function ensureSession(): Promise<SessionInfoResponse> {
   const current = await fetch(`${API_BASE_URL}/api/v1/sessions/current`, {
     method: "GET",
     headers: { Accept: "application/json" },
