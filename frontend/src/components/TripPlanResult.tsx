@@ -41,6 +41,13 @@ function resolveTransportBadge(option: TransportOption): { label: Provenance; de
   };
 }
 
+function formatUserWarning(warning: string): string {
+  if (/fell back to deterministic(?: conflict-free)? scheduling/i.test(warning)) {
+    return "We built a simplified schedule tailored to your route and hours.";
+  }
+  return warning;
+}
+
 export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
   const { plan } = detail;
   const { budget_summary: budget, transport, hotel, itinerary } = plan;
@@ -158,7 +165,7 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
         {plan.warnings.length > 0 ? (
           <div className="mt-4 space-y-1 rounded-xl border border-[#EEC41E] bg-[#EEC41E]/10 p-3 text-xs text-[#38424D]">
             {plan.warnings.map((w, idx) => (
-              <p key={idx}>{w}</p>
+              <p key={idx}>{formatUserWarning(w)}</p>
             ))}
           </div>
         ) : null}

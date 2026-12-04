@@ -1,8 +1,10 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { JobProgressPanel } from "./components/JobProgressPanel";
 import { ProvenanceBadge } from "./components/ProvenanceBadge";
+import { TripPlanResult } from "./components/TripPlanResult";
 import { computeJobPollingDelay } from "./hooks/useTripPlanner";
 import type { HealthResponse } from "./types/health";
 import type {
@@ -309,6 +311,30 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText(/Revisions: 1 · Total time: 42 ms/i)).toBeInTheDocument();
     expect(screen.getByText(/grounding_violation:fake_id/i)).toBeInTheDocument();
+  });
+
+  it("renders user-friendly fallback notice instead of technical validation error string", () => {
+    const queryClient = new QueryClient();
+    const detailWithFallback: TripPlanDetailResponse = {
+      ...MOCK_PLAN_DETAIL,
+      plan: {
+        ...MOCK_PLAN_DETAIL.plan,
+        warnings: [
+          "Itinerary fell back to deterministic conflict-free scheduling after validation errors: Itinerary draft was invalid or missing.",
+        ],
+      },
+    };
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TripPlanResult detail={detailWithFallback} />
+      </QueryClientProvider>
+    );
+    expect(
+      screen.getByText("We built a simplified schedule tailored to your route and hours.")
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Itinerary fell back to deterministic conflict-free scheduling/i)
+    ).not.toBeInTheDocument();
   });
 
   it("renders TraveLand sections, consumer copy, destination quick-select, and validates missing dates", async () => {

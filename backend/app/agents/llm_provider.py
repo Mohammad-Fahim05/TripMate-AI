@@ -666,7 +666,7 @@ class OpenAICompatibleJSONClient:
                 resp.raise_for_status()
                 return dict(resp.json())
 
-            for attempt in range(2):
+            for attempt in range(3):
                 resp = client.post(
                     url,
                     headers=headers,
@@ -674,8 +674,8 @@ class OpenAICompatibleJSONClient:
                     json=payload,
                     timeout=self.timeout_seconds,
                 )
-                if resp.status_code in {429, 503} and attempt == 0:
-                    time.sleep(1.0)
+                if resp.status_code in {429, 503} and attempt < 2:
+                    time.sleep(1.0 * (attempt + 1))
                     continue
                 resp.raise_for_status()
                 return dict(resp.json())
@@ -704,7 +704,7 @@ class OpenAICompatibleJSONClient:
 
         est_prompt = estimate_tokens(system_prompt + user_content)
         remaining = self.token_budget.ensure_available(est_prompt)
-        max_completion_tokens = min(4096, remaining)
+        max_completion_tokens = min(8192, remaining)
 
         if self.provider == "ollama":
             model = self.model or "llama3.1:8b"

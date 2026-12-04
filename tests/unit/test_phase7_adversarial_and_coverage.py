@@ -344,7 +344,13 @@ def test_job_timeout_and_revision_cap_never_exceeds_two(tmp_path: Path) -> None:
             assert poll["revision_count"] <= 2
 
             plan_detail = client.get(f"/api/v1/plans/{poll['plan_id']}").json()
-            assert len(plan_detail["plan"]["warnings"]) >= 1
+            assert plan_detail["plan"]["warnings"] == [
+                "We built a simplified schedule tailored to your route and hours."
+            ]
+            assert any(
+                "itinerary_deterministic_fallback" in entry.get("violations", [])
+                for entry in poll.get("guardrail_audit", [])
+            )
     finally:
         checkpointer_mgr.close()
         engine.dispose()

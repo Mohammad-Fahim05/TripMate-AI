@@ -740,7 +740,7 @@ def regenerate_day_itinerary(
         )
         violations.append("single_day_deterministic_fallback")
         plan.itinerary.warnings.append(
-            f"Day {day_number} fell back to deterministic scheduling after validation issues."
+            f"Day {day_number}: We built a simplified schedule tailored to your route and hours."
         )
 
     plan.itinerary.days[day_number - 1] = regenerated_day
