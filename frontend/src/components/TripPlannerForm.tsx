@@ -1,5 +1,6 @@
 import { AlertTriangle } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useCatalogEstimate } from "../hooks/useTripPlanner";
 import { ApiClientError } from "../services/api";
 import type { BudgetSummary, DestinationSummary, TripPlanCreateRequest } from "../types/trip";
 import { formatInr } from "../utils/currency";
@@ -42,6 +43,7 @@ export function TripPlannerForm({
   const [numTravelers, setNumTravelers] = useState(2);
   const [budgetInr, setBudgetInr] = useState("20000");
   const [stayTier, setStayTier] = useState<"budget" | "midrange" | "comfort">("budget");
+  const [tierManuallyOverridden, setTierManuallyOverridden] = useState(false);
   const [allowedModes, setAllowedModes] = useState<TransportMode[]>([
     "train",
     "bus",
@@ -51,6 +53,44 @@ export function TripPlannerForm({
   const [continueAnyway, setContinueAnyway] = useState(false);
   const [notes, setNotes] = useState("");
   const [inlineError, setInlineError] = useState<string | null>(null);
+
+  const parsedBudget = Number(budgetInr);
+  const computedNights =
+    startDate && endDate && endDate > startDate
+      ? Math.min(
+          21,
+          Math.max(
+            1,
+            Math.round((new Date(endDate).getTime() - new Date(startDate).getTime()) / 86_400_000)
+          )
+        )
+      : 2;
+  const transportPreference: TripPlanCreateRequest["transport_preference"] =
+    allowedModes.length === 1 ? allowedModes[0] : "any";
+
+  const estimateQuery = useCatalogEstimate({
+    originCity,
+    destinationCity,
+    nights: computedNights,
+    travelers: numTravelers,
+    budgetInr: Number.isFinite(parsedBudget) && parsedBudget > 0 ? parsedBudget : 0,
+    transportPreference,
+    enabled:
+      Boolean(originCity) &&
+      Boolean(destinationCity) &&
+      originCity !== destinationCity &&
+      Number.isFinite(parsedBudget) &&
+      parsedBudget > 0,
+  });
+
+  useEffect(() => {
+    if (!tierManuallyOverridden && estimateQuery.data?.recommended_tier) {
+      setStayTier(estimateQuery.data.recommended_tier);
+    }
+  }, [tierManuallyOverridden, estimateQuery.data?.recommended_tier]);
+
+  const estimate = estimateQuery.data ?? null;
+  const selectedTierEstimate = estimate?.tier_estimates.find((item) => item.tier === stayTier);
 
   const insufficientBudget = extractInsufficientBudget(submitError);
   const friendlySubmitError =
@@ -165,11 +205,21 @@ export function TripPlannerForm({
         </label>
 
         <label className="block text-xs font-semibold text-[#38424D]">
-          <span className="mb-1.5 block">Hotel Tier</span>
+          <span className="mb-1.5 flex items-center justify-between gap-2">
+            <span>Hotel Tier</span>
+            {estimate ? (
+              <span className="text-[10px] font-medium text-[#8A6D05]">
+                Suggested: {estimate.recommended_tier}
+              </span>
+            ) : null}
+          </span>
           <select
             aria-label="Hotel Tier"
             value={stayTier}
-            onChange={(e) => setStayTier(e.target.value as "budget" | "midrange" | "comfort")}
+            onChange={(e) => {
+              setTierManuallyOverridden(true);
+              setStayTier(e.target.value as "budget" | "midrange" | "comfort");
+            }}
             className={inputClass}
           >
             <option value="budget">Budget</option>
@@ -341,6 +391,55 @@ export function TripPlannerForm({
             </button>
           ) : null}
         </div>
+      ) : null}
+
+      {estimate && !insufficientBudget ? (
+        !estimate.fits_cheapest || (selectedTierEstimate && !selectedTierEstimate.fits_budget) ? (
+          <div
+            role="status"
+            data-testid="precheck-budget-banner"
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#EEC41E] bg-[#EEC41E]/10 px-4 py-3 text-xs text-[#38424D]"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#8A6D05]" />
+              <div>
+                <p className="font-bold">Pre-Submit Budget Check</p>
+                <p className="text-[#747E88]">
+                  {!estimate.fits_cheapest && estimate.warning_message
+                    ? estimate.warning_message
+                    : `${stayTier} tier estimates ${formatInr(
+                        selectedTierEstimate?.estimated_total_inr ?? estimate.cheapest_realistic_total_inr
+                      )}, above your ${formatInr(estimate.budget_inr)} budget.`}
+                </p>
+              </div>
+            </div>
+            {stayTier !== estimate.recommended_tier ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setTierManuallyOverridden(false);
+                  setStayTier(estimate.recommended_tier);
+                }}
+                className="rounded-full bg-[#38424D] px-3.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#EEC41E] hover:text-[#38424D] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
+              >
+                Switch to {estimate.recommended_tier}
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <div
+            data-testid="precheck-budget-ok"
+            className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs text-emerald-900"
+          >
+            Pre-check estimate ({stayTier}):{" "}
+            <span className="font-mono font-bold">
+              {formatInr(
+                selectedTierEstimate?.estimated_total_inr ?? estimate.cheapest_realistic_total_inr
+              )}
+            </span>{" "}
+            for {estimate.nights} {estimate.nights === 1 ? "night" : "nights"} · Fits budget cleanly.
+          </div>
+        )
       ) : null}
 
       <div className="mt-5 flex items-center gap-3">

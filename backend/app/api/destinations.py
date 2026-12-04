@@ -1,12 +1,14 @@
 """Destinations and city attraction metadata API router."""
 
 from decimal import Decimal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel
 
 from app.schemas.catalog import Provenance
-from app.schemas.plans import DestinationSummary
+from app.schemas.plans import CatalogEstimateResponse, DestinationSummary
+from app.services.budget_service import estimate_trip_precheck
 from app.services.catalog_service import TripCatalog
 
 router = APIRouter(prefix="/api/v1", tags=["destinations"])
@@ -77,3 +79,41 @@ def list_city_attractions(city_id: str, request: Request) -> list[AttractionSumm
         for a in catalog.attractions
         if a.city_id == city.city_id
     ]
+
+
+@router.get(
+    "/catalog/estimate",
+    response_model=CatalogEstimateResponse,
+    summary="Fast deterministic pre-submit budget estimate across stay tiers",
+)
+def get_catalog_estimate(
+    request: Request,
+    origin_city: Annotated[str, Query(min_length=1)],
+    destination_city: Annotated[str, Query(min_length=1)],
+    budget_inr: Annotated[Decimal, Query(gt=0)],
+    nights: Annotated[int, Query(ge=1, le=21)] = 2,
+    travelers: Annotated[int, Query(ge=1, le=20)] = 1,
+    transport_preference: Annotated[
+        Literal["any", "train", "bus", "cab", "flight"], Query()
+    ] = "any",
+) -> CatalogEstimateResponse:
+    """Compute deterministic INR tier estimates and recommended tier with zero LLM calls."""
+    catalog: TripCatalog = request.app.state.catalog
+    try:
+        return estimate_trip_precheck(
+            origin_city_query=origin_city,
+            destination_city_query=destination_city,
+            nights=nights,
+            travelers=travelers,
+            budget_inr=budget_inr,
+            transport_preference=transport_preference,
+            catalog=catalog,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "invalid_estimate_request",
+                "message": str(exc),
+            },
+        ) from exc

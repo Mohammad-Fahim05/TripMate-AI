@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import {
   applyBudgetLever,
   deleteCurrentSession,
+  fetchCatalogEstimate,
   fetchCityAttractions,
   fetchDestinations,
   fetchJobStatus,
@@ -10,11 +11,13 @@ import {
   fetchTripPlan,
   regenerateDay,
   submitTripPlan,
+  switchPlanHotel,
   switchPlanTransport,
   updateDayActivities,
 } from "../services/api";
 import type {
   AttractionSummary,
+  CatalogEstimateResponse,
   DayActivityEditItem,
   DestinationSummary,
   PlanningJobResponse,
@@ -23,6 +26,32 @@ import type {
   TripPlanDetailResponse,
   TripPlanSummaryItem,
 } from "../types/trip";
+
+export function useCatalogEstimate(params: {
+  originCity: string;
+  destinationCity: string;
+  nights: number;
+  travelers: number;
+  budgetInr: number;
+  transportPreference: string;
+  enabled: boolean;
+}) {
+  return useQuery<CatalogEstimateResponse | null, Error>({
+    queryKey: [
+      "catalog-estimate",
+      params.originCity,
+      params.destinationCity,
+      params.nights,
+      params.travelers,
+      params.budgetInr,
+      params.transportPreference,
+    ],
+    queryFn: () => fetchCatalogEstimate(params),
+    enabled: params.enabled,
+    staleTime: 10_000,
+    retry: false,
+  });
+}
 
 export function useDestinations() {
   return useQuery<DestinationSummary[], Error>({
@@ -132,6 +161,17 @@ export function useSwitchTransport() {
   const queryClient = useQueryClient();
   return useMutation<TripPlanDetailResponse, Error, { planId: string; recordId: string }>({
     mutationFn: ({ planId, recordId }) => switchPlanTransport(planId, recordId),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["trip-plan", updated.id], updated);
+      void queryClient.invalidateQueries({ queryKey: ["session-plans"] });
+    },
+  });
+}
+
+export function useSwitchHotel() {
+  const queryClient = useQueryClient();
+  return useMutation<TripPlanDetailResponse, Error, { planId: string; recordId: string }>({
+    mutationFn: ({ planId, recordId }) => switchPlanHotel(planId, recordId),
     onSuccess: (updated) => {
       queryClient.setQueryData(["trip-plan", updated.id], updated);
       void queryClient.invalidateQueries({ queryKey: ["session-plans"] });

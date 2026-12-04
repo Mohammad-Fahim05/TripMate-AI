@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.catalog import Provenance
-from app.schemas.trip import BudgetSummary
+from app.schemas.trip import BudgetSummary, StayTier
 from app.services.transport_provider import TransportOption
 
 
@@ -88,9 +88,11 @@ class ValidatedHotelPlan(BaseModel):
     city_id: str
     name: str
     category: Literal["hotel", "guest_house", "hostel"]
-    tier: Literal["budget", "midrange", "comfort"]
+    tier: StayTier
     neighborhood: str
     nightly_rate_inr: Decimal
+    min_nightly_rate_inr: Decimal | None = None
+    max_nightly_rate_inr: Decimal | None = None
     rooms_required: int
     nights: int
     total_hotel_inr: Decimal
@@ -100,6 +102,33 @@ class ValidatedHotelPlan(BaseModel):
     provenance: Provenance
     source_note: str
     rationale: str
+
+
+class HotelOptionSummary(BaseModel):
+    """Grounded hotel choice (tier match or budget-saving alternative) with Decimal total."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    record_id: str
+    city_id: str
+    name: str
+    category: Literal["hotel", "guest_house", "hostel"]
+    tier: StayTier
+    neighborhood: str
+    nightly_rate_inr: Decimal
+    min_nightly_rate_inr: Decimal
+    max_nightly_rate_inr: Decimal
+    rooms_required: int
+    nights: int
+    total_hotel_inr: Decimal
+    currency: Literal["INR"] = "INR"
+    latitude: float
+    longitude: float
+    provenance: Provenance
+    source_note: str
+    rationale: str
+    is_selected: bool = False
+    is_cheaper_alternative: bool = False
 
 
 class ValidatedActivitySlot(BaseModel):
@@ -160,6 +189,7 @@ class FinalTripPlanPayload(BaseModel):
     transport: ValidatedTransportPlan
     ranked_transport_options: list[RankedTransportOption] = Field(default_factory=list)
     hotel: ValidatedHotelPlan
+    hotel_options: list[HotelOptionSummary] = Field(default_factory=list)
     itinerary: ValidatedItineraryPlan
     budget_summary: BudgetSummary
     narrative: str

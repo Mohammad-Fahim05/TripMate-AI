@@ -13,6 +13,7 @@ from app.core.decimal_utils import ceil_div, quantize_inr
 from app.guardrails.input_guardrails import TokenBudgetExceededError
 from app.schemas.agents import (
     FinalProseOutput,
+    HotelOptionSummary,
     HotelSelectionOutput,
     ItineraryDraftOutput,
     TransportSelectionOutput,
@@ -156,12 +157,152 @@ def verify_transport_selection(
     return ValidatedTransportPlan(option=chosen, rationale=rationale), violations
 
 
+def compute_nightly_rate_range(
+    nightly_rate_inr: Decimal,
+    *,
+    low_multiplier: Decimal = Decimal("0.90"),
+    high_multiplier: Decimal = Decimal("1.15"),
+) -> tuple[Decimal, Decimal]:
+    """Compute Decimal low/high nightly hotel rate band."""
+    return (
+        quantize_inr(nightly_rate_inr * low_multiplier),
+        quantize_inr(nightly_rate_inr * high_multiplier),
+    )
+
+
+def build_hotel_option_summary(
+    *,
+    record: HotelRecord,
+    rooms_required: int,
+    nights: int,
+    rationale: str,
+    low_multiplier: Decimal = Decimal("0.90"),
+    high_multiplier: Decimal = Decimal("1.15"),
+    is_selected: bool = False,
+    is_cheaper_alternative: bool = False,
+) -> HotelOptionSummary:
+    """Build a grounded HotelOptionSummary from a HotelRecord using Decimal totals."""
+    min_night, max_night = compute_nightly_rate_range(
+        record.nightly_rate_inr,
+        low_multiplier=low_multiplier,
+        high_multiplier=high_multiplier,
+    )
+    total_hotel = quantize_inr(Decimal(rooms_required) * record.nightly_rate_inr * Decimal(nights))
+    return HotelOptionSummary(
+        record_id=record.record_id,
+        city_id=record.city_id,
+        name=record.name,
+        category=record.category,
+        tier=record.tier,
+        neighborhood=record.neighborhood,
+        nightly_rate_inr=record.nightly_rate_inr,
+        min_nightly_rate_inr=min_night,
+        max_nightly_rate_inr=max_night,
+        rooms_required=rooms_required,
+        nights=nights,
+        total_hotel_inr=total_hotel,
+        latitude=record.latitude,
+        longitude=record.longitude,
+        provenance=record.provenance,
+        source_note=record.source_note,
+        rationale=rationale,
+        is_selected=is_selected,
+        is_cheaper_alternative=is_cheaper_alternative,
+    )
+
+
+def build_hotel_options_list(
+    *,
+    selected: ValidatedHotelPlan,
+    candidates: list[HotelRecord],
+    requested_tier: str,
+    is_over_budget: bool = False,
+    low_multiplier: Decimal = Decimal("0.90"),
+    high_multiplier: Decimal = Decimal("1.15"),
+) -> list[HotelOptionSummary]:
+    """Return top 3 matching hotels in chosen tier plus 1 cheaper alternative if over budget."""
+    city_candidates = [h for h in candidates if h.city_id == selected.city_id]
+    tier_matches = sorted(
+        (h for h in city_candidates if h.tier == requested_tier),
+        key=lambda h: h.nightly_rate_inr,
+    )
+    selected_rec = next((h for h in city_candidates if h.record_id == selected.record_id), None)
+
+    options: list[HotelOptionSummary] = []
+    seen_ids: set[str] = set()
+    if selected_rec is not None:
+        options.append(
+            build_hotel_option_summary(
+                record=selected_rec,
+                rooms_required=selected.rooms_required,
+                nights=selected.nights,
+                rationale=selected.rationale,
+                low_multiplier=low_multiplier,
+                high_multiplier=high_multiplier,
+                is_selected=True,
+                is_cheaper_alternative=False,
+            )
+        )
+        seen_ids.add(selected_rec.record_id)
+
+    for candidate in tier_matches:
+        if len(options) >= 3:
+            break
+        if candidate.record_id in seen_ids:
+            continue
+        options.append(
+            build_hotel_option_summary(
+                record=candidate,
+                rooms_required=selected.rooms_required,
+                nights=selected.nights,
+                rationale=(
+                    f"Curated {candidate.tier}-tier {candidate.category.replace('_', ' ')} "
+                    f"in {candidate.neighborhood}."
+                ),
+                low_multiplier=low_multiplier,
+                high_multiplier=high_multiplier,
+                is_cheaper_alternative=False,
+            )
+        )
+        seen_ids.add(candidate.record_id)
+
+    if is_over_budget:
+        cheaper_pool = sorted(
+            (
+                h
+                for h in city_candidates
+                if h.record_id not in seen_ids and h.nightly_rate_inr < selected.nightly_rate_inr
+            ),
+            key=lambda h: (h.tier != "budget", h.nightly_rate_inr),
+        )
+        if cheaper_pool:
+            alt = cheaper_pool[0]
+            options.append(
+                build_hotel_option_summary(
+                    record=alt,
+                    rooms_required=selected.rooms_required,
+                    nights=selected.nights,
+                    rationale=(
+                        f"Budget-saving {alt.tier}-tier alternative "
+                        f"(₹{alt.nightly_rate_inr}/night)."
+                    ),
+                    low_multiplier=low_multiplier,
+                    high_multiplier=high_multiplier,
+                    is_cheaper_alternative=True,
+                )
+            )
+
+    return options
+
+
 def verify_hotel_selection(
     *,
     raw_selection: HotelSelectionOutput | None,
     candidates: list[HotelRecord],
     profile: TripProfile,
     max_guests_per_room: int,
+    low_multiplier: Decimal = Decimal("0.90"),
+    high_multiplier: Decimal = Decimal("1.15"),
 ) -> tuple[ValidatedHotelPlan, list[str]]:
     """Ground hotel selection against data/hotels/hotels.json and compute Decimal total."""
     violations: list[str] = []
@@ -191,6 +332,11 @@ def verify_hotel_selection(
     total_hotel = quantize_inr(
         Decimal(rooms_required) * chosen.nightly_rate_inr * Decimal(profile.nights)
     )
+    min_night, max_night = compute_nightly_rate_range(
+        chosen.nightly_rate_inr,
+        low_multiplier=low_multiplier,
+        high_multiplier=high_multiplier,
+    )
 
     return (
         ValidatedHotelPlan(
@@ -201,6 +347,8 @@ def verify_hotel_selection(
             tier=chosen.tier,
             neighborhood=chosen.neighborhood,
             nightly_rate_inr=chosen.nightly_rate_inr,
+            min_nightly_rate_inr=min_night,
+            max_nightly_rate_inr=max_night,
             rooms_required=rooms_required,
             nights=profile.nights,
             total_hotel_inr=total_hotel,

@@ -19,6 +19,8 @@ from app.core.decimal_utils import quantize_inr
 from app.db.checkpointer import CheckpointerManager
 from app.guardrails.input_guardrails import LLMCallBudget
 from app.guardrails.output_verification import (
+    build_hotel_options_list,
+    compute_nightly_rate_range,
     parse_with_schema_retry,
     resolve_pacing_block_record,
     sanitize_prose_text,
@@ -237,6 +239,25 @@ def _recompute_plan_financials(
     if updated_budget.warning_message:
         warnings.append(updated_budget.warning_message)
     plan.warnings = warnings
+
+    variance_bands = catalog.cost_assumptions.variance_bands
+    city_hotels = [h for h in catalog.hotels if h.city_id == plan.destination_city_id]
+    if plan.hotel.min_nightly_rate_inr is None or plan.hotel.max_nightly_rate_inr is None:
+        min_n, max_n = compute_nightly_rate_range(
+            plan.hotel.nightly_rate_inr,
+            low_multiplier=variance_bands.low_multiplier,
+            high_multiplier=variance_bands.high_multiplier,
+        )
+        plan.hotel.min_nightly_rate_inr = min_n
+        plan.hotel.max_nightly_rate_inr = max_n
+    plan.hotel_options = build_hotel_options_list(
+        selected=plan.hotel,
+        candidates=city_hotels,
+        requested_tier=plan.hotel.tier,
+        is_over_budget=not updated_budget.is_feasible,
+        low_multiplier=variance_bands.low_multiplier,
+        high_multiplier=variance_bands.high_multiplier,
+    )
     return plan
 
 
@@ -468,6 +489,78 @@ def switch_plan_transport(
     plan.transport = ValidatedTransportPlan(
         option=matched.option,
         rationale=matched.comparison_reason,
+    )
+    plan = _recompute_plan_financials(plan=plan, catalog=catalog)
+
+    plan_row.itinerary_json = plan.model_dump_json()
+    plan_row.budget_summary_json = plan.budget_summary.model_dump_json()
+    plan_row.provenance = plan.budget_summary.provenance
+    db.commit()
+    db.refresh(plan_row)
+    return build_plan_detail_response(db, plan_row, catalog=catalog)
+
+
+def switch_plan_hotel(
+    *,
+    db: Session,
+    plan_row: TripPlanModel,
+    record_id: str,
+    catalog: TripCatalog,
+) -> TripPlanDetailResponse:
+    """Switch selected hotel option deterministically and recalculate Decimal budget without LLM."""
+    plan = FinalTripPlanPayload.model_validate_json(plan_row.itinerary_json)
+    city_hotels = [h for h in catalog.hotels if h.city_id == plan.destination_city_id]
+    option_match = next(
+        (item for item in plan.hotel_options if item.record_id == record_id),
+        None,
+    )
+    hotel_rec = next((h for h in city_hotels if h.record_id == record_id), None)
+    if hotel_rec is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "hotel_option_not_available",
+                "message": (
+                    f"Hotel option '{record_id}' is not grounded for {plan.destination_city_name}."
+                ),
+            },
+        )
+
+    rooms_req = plan.hotel.rooms_required
+    nights = plan.hotel.nights
+    total_hotel = quantize_inr(Decimal(rooms_req) * hotel_rec.nightly_rate_inr * Decimal(nights))
+    variance_bands = catalog.cost_assumptions.variance_bands
+    min_n, max_n = compute_nightly_rate_range(
+        hotel_rec.nightly_rate_inr,
+        low_multiplier=variance_bands.low_multiplier,
+        high_multiplier=variance_bands.high_multiplier,
+    )
+    rationale = (
+        option_match.rationale
+        if option_match is not None
+        else (
+            f"Selected {hotel_rec.tier}-tier {hotel_rec.category.replace('_', ' ')} "
+            f"in {hotel_rec.neighborhood} (₹{hotel_rec.nightly_rate_inr}/night)."
+        )
+    )
+    plan.hotel = ValidatedHotelPlan(
+        record_id=hotel_rec.record_id,
+        city_id=hotel_rec.city_id,
+        name=hotel_rec.name,
+        category=hotel_rec.category,
+        tier=hotel_rec.tier,
+        neighborhood=hotel_rec.neighborhood,
+        nightly_rate_inr=hotel_rec.nightly_rate_inr,
+        min_nightly_rate_inr=min_n,
+        max_nightly_rate_inr=max_n,
+        rooms_required=rooms_req,
+        nights=nights,
+        total_hotel_inr=total_hotel,
+        latitude=hotel_rec.latitude,
+        longitude=hotel_rec.longitude,
+        provenance=hotel_rec.provenance,
+        source_note=hotel_rec.source_note,
+        rationale=rationale,
     )
     plan = _recompute_plan_financials(plan=plan, catalog=catalog)
 

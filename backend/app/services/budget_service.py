@@ -1,11 +1,17 @@
 """Deterministic Python Decimal budget, feasibility, range, and lever engine (INR only)."""
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
+from typing import Literal
 
 from app.core.decimal_utils import ceil_div, quantize_inr
 from app.schemas.agents import FinalTripPlanPayload
-from app.schemas.plans import BudgetLever, BudgetOptionsResponse
+from app.schemas.plans import (
+    BudgetLever,
+    BudgetOptionsResponse,
+    CatalogEstimateResponse,
+    CatalogTierEstimate,
+)
 from app.schemas.trip import (
     BudgetBreakdown,
     BudgetSummary,
@@ -380,4 +386,119 @@ def build_budget_options_response(
         over_budget=over_budget,
         budget_status_label=format_budget_status_label(budget),
         levers=compute_budget_levers(plan=plan, catalog=catalog),
+    )
+
+
+def estimate_trip_precheck(
+    *,
+    origin_city_query: str,
+    destination_city_query: str,
+    nights: int,
+    travelers: int,
+    budget_inr: Decimal,
+    transport_preference: Literal["any", "train", "bus", "cab", "flight"] = "any",
+    catalog: TripCatalog,
+) -> CatalogEstimateResponse:
+    """Fast deterministic pre-submit estimate across stay tiers with zero LLM calls."""
+    origin_city = catalog.resolve_city(origin_city_query)
+    if origin_city is None:
+        raise ValueError(f"Unsupported origin city: '{origin_city_query}'")
+    dest_city = catalog.resolve_city(destination_city_query)
+    if dest_city is None:
+        raise ValueError(f"Unsupported destination city: '{destination_city_query}'")
+    if origin_city.city_id == dest_city.city_id:
+        raise ValueError("Origin and destination cities must be different.")
+
+    assumptions = catalog.cost_assumptions
+    rooms_required = ceil_div(travelers, assumptions.occupancy.max_guests_per_room)
+    start_date = date.today() + timedelta(days=7)
+    end_date = start_date + timedelta(days=nights)
+    days = nights + 1
+
+    base_profile = TripProfile(
+        origin_city_id=origin_city.city_id,
+        origin_city_name=origin_city.name,
+        destination_city_id=dest_city.city_id,
+        destination_city_name=dest_city.name,
+        start_date=start_date,
+        end_date=end_date,
+        num_travelers=travelers,
+        total_budget_inr=budget_inr,
+        stay_tier="budget",
+        transport_preference=transport_preference,
+        continue_anyway=True,
+    )
+    transport_inr, transport_label = _estimate_minimum_transport_inr(base_profile, catalog)
+
+    dest_hotels = [h for h in catalog.hotels if h.city_id == dest_city.city_id]
+    tier_estimates: list[CatalogTierEstimate] = []
+    tiers: tuple[StayTier, ...] = ("budget", "midrange", "comfort")
+
+    for tier in tiers:
+        city_tier = assumptions.for_city_tier(dest_city.city_id, tier)
+        tier_hotels = [h for h in dest_hotels if h.tier == tier]
+        if tier_hotels:
+            min_rate = min(h.nightly_rate_inr for h in tier_hotels)
+            max_rate = max(h.nightly_rate_inr for h in tier_hotels)
+            # Budget baseline uses cheapest grounded hotel so pre-check reflects real options.
+            hotel_rate_for_est = min_rate if tier == "budget" else city_tier.room_night_inr
+        else:
+            min_rate = city_tier.room_night_inr
+            max_rate = city_tier.room_night_inr
+            hotel_rate_for_est = city_tier.room_night_inr
+
+        hotel_inr = quantize_inr(Decimal(rooms_required) * hotel_rate_for_est * Decimal(nights))
+        tier_profile = base_profile.model_copy(update={"stay_tier": tier})
+        summary = build_budget_summary(
+            profile=tier_profile,
+            transport_inr=transport_inr,
+            hotel_inr=hotel_inr,
+            rooms_required=rooms_required,
+            entry_fees_inr=Decimal("0.00"),
+            transport_mode_assumed=transport_label,
+            catalog=catalog,
+            insufficient_mode="preliminary",
+        )
+        tier_estimates.append(
+            CatalogTierEstimate(
+                tier=tier,
+                estimated_total_inr=summary.estimated_minimum_total_inr,
+                min_nightly_rate_inr=quantize_inr(min_rate),
+                max_nightly_rate_inr=quantize_inr(max_rate),
+                fits_budget=budget_inr >= summary.estimated_minimum_total_inr,
+            )
+        )
+
+    recommended_tier: StayTier = "budget"
+    for item in reversed(tier_estimates):
+        if item.fits_budget:
+            recommended_tier = item.tier
+            break
+
+    cheapest_total = tier_estimates[0].estimated_total_inr
+    fits_cheapest = budget_inr >= cheapest_total
+    per_person_per_day = quantize_inr(budget_inr / Decimal(travelers * days))
+    warning_message: str | None = None
+    if not fits_cheapest:
+        shortfall = quantize_inr(cheapest_total - budget_inr)
+        warning_message = (
+            f"Budget ₹{budget_inr} is ₹{shortfall} below the cheapest realistic estimate "
+            f"(₹{cheapest_total}) for {travelers} traveler(s) over {nights} night(s)."
+        )
+
+    return CatalogEstimateResponse(
+        origin_city_id=origin_city.city_id,
+        origin_city_name=origin_city.name,
+        destination_city_id=dest_city.city_id,
+        destination_city_name=dest_city.name,
+        nights=nights,
+        days=days,
+        travelers=travelers,
+        budget_inr=quantize_inr(budget_inr),
+        per_person_per_day_inr=per_person_per_day,
+        recommended_tier=recommended_tier,
+        cheapest_realistic_total_inr=cheapest_total,
+        fits_cheapest=fits_cheapest,
+        warning_message=warning_message,
+        tier_estimates=tier_estimates,
     )

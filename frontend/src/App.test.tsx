@@ -794,4 +794,208 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     expect(screen.getByRole("button", { name: "Continue Anyway" })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalled();
   });
+
+  it("supports pre-submit budget estimate, smart tier selection, and instant hotel switching", async () => {
+    const planWithHotels: TripPlanDetailResponse = {
+      ...MOCK_PLAN_DETAIL,
+      plan: {
+        ...MOCK_PLAN_DETAIL.plan,
+        hotel: {
+          ...MOCK_PLAN_DETAIL.plan.hotel,
+          min_nightly_rate_inr: "855.00",
+          max_nightly_rate_inr: "1093.00",
+        },
+        hotel_options: [
+          {
+            record_id: "htl_jai_01",
+            name: "Moustache Hostel Jaipur",
+            category: "hostel",
+            tier: "budget",
+            neighborhood: "MI Road",
+            nightly_rate_inr: "950.00",
+            min_nightly_rate_inr: "855.00",
+            max_nightly_rate_inr: "1093.00",
+            total_hotel_inr: "1900.00",
+            provenance: "ESTIMATE",
+            rationale: "Budget stay near MI Road.",
+            is_selected: true,
+            is_cheaper_alternative: false,
+          },
+          {
+            record_id: "htl_jai_02",
+            name: "Pearl Palace Heritage",
+            category: "hotel",
+            tier: "budget",
+            neighborhood: "Hathroi Fort",
+            nightly_rate_inr: "1200.00",
+            min_nightly_rate_inr: "1080.00",
+            max_nightly_rate_inr: "1380.00",
+            total_hotel_inr: "2400.00",
+            provenance: "ESTIMATE",
+            rationale: "Heritage stay near station.",
+            is_selected: false,
+            is_cheaper_alternative: true,
+          },
+        ],
+      },
+    };
+
+    const switchedHotelPlan: TripPlanDetailResponse = {
+      ...planWithHotels,
+      plan: {
+        ...planWithHotels.plan,
+        hotel: {
+          ...planWithHotels.plan.hotel,
+          record_id: "htl_jai_02",
+          name: "Pearl Palace Heritage",
+          category: "hotel",
+          neighborhood: "Hathroi Fort",
+          nightly_rate_inr: "1200.00",
+          min_nightly_rate_inr: "1080.00",
+          max_nightly_rate_inr: "1380.00",
+          total_hotel_inr: "2400.00",
+        },
+        hotel_options: (planWithHotels.plan.hotel_options ?? []).map((opt) => ({
+          ...opt,
+          is_selected: opt.record_id === "htl_jai_02",
+        })),
+        budget_summary: {
+          ...MOCK_PLAN_DETAIL.plan.budget_summary,
+          estimated_minimum_total_inr: "10120.00",
+        },
+      },
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? "GET";
+
+      if (url.endsWith("/api/v1/health")) {
+        return Promise.resolve(new Response(JSON.stringify(MOCK_HEALTH), { status: 200 }));
+      }
+      if (url.endsWith("/api/v1/destinations")) {
+        return Promise.resolve(new Response(JSON.stringify(MOCK_DESTINATIONS), { status: 200 }));
+      }
+      if (url.endsWith("/api/v1/destinations/jaipur/attractions")) {
+        return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+      }
+      if (url.includes("/api/v1/catalog/estimate")) {
+        const isLow = /[?&]budget_inr=2000(?:&|$)/.test(url);
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              origin_city_id: "delhi",
+              origin_city_name: "Delhi",
+              destination_city_id: "jaipur",
+              destination_city_name: "Jaipur",
+              nights: 2,
+              days: 3,
+              travelers: 2,
+              budget_inr: isLow ? "2000.00" : "20000.00",
+              per_person_per_day_inr: isLow ? "333.33" : "3333.33",
+              recommended_tier: isLow ? "budget" : "comfort",
+              cheapest_realistic_total_inr: "8500.00",
+              fits_cheapest: !isLow,
+              warning_message: isLow
+                ? "Budget ₹2000.00 is ₹6500.00 below the cheapest realistic estimate (₹8500.00)."
+                : null,
+              tier_estimates: [
+                {
+                  tier: "budget",
+                  estimated_total_inr: "8500.00",
+                  min_nightly_rate_inr: "900.00",
+                  max_nightly_rate_inr: "1200.00",
+                  fits_budget: !isLow,
+                },
+                {
+                  tier: "midrange",
+                  estimated_total_inr: "12000.00",
+                  min_nightly_rate_inr: "2000.00",
+                  max_nightly_rate_inr: "3000.00",
+                  fits_budget: !isLow,
+                },
+                {
+                  tier: "comfort",
+                  estimated_total_inr: "18500.00",
+                  min_nightly_rate_inr: "4000.00",
+                  max_nightly_rate_inr: "6000.00",
+                  fits_budget: !isLow,
+                },
+              ],
+            }),
+            { status: 200 }
+          )
+        );
+      }
+      if (url.endsWith("/api/v1/sessions/current")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              session_id: "sess-1",
+              thread_id: "sess-1",
+              csrf_token: "csrf-123",
+              expires_at: "2026-12-04T05:00:00Z",
+              created_at: "2026-12-03T05:00:00Z",
+            }),
+            { status: 200 }
+          )
+        );
+      }
+      if (url.endsWith("/api/v1/plans") && method === "GET") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify([
+              {
+                id: "plan-1",
+                session_id: "sess-1",
+                job_id: "job-1",
+                origin_city_id: "delhi",
+                origin_city_name: "Delhi",
+                destination_city_id: "jaipur",
+                destination_city_name: "Jaipur",
+                start_date: "2026-12-10",
+                end_date: "2026-12-12",
+                num_travelers: 2,
+                requested_budget_inr: "20000.00",
+                estimated_minimum_total_inr: "9570.00",
+                feasibility_status: "feasible",
+                provenance: "ESTIMATE",
+                created_at: "2026-12-03T05:00:00Z",
+              },
+            ]),
+            { status: 200 }
+          )
+        );
+      }
+      if (url.endsWith("/api/v1/plans/plan-1")) {
+        return Promise.resolve(new Response(JSON.stringify(planWithHotels), { status: 200 }));
+      }
+      if (url.endsWith("/api/v1/plans/plan-1/hotel") && method === "PATCH") {
+        return Promise.resolve(new Response(JSON.stringify(switchedHotelPlan), { status: 200 }));
+      }
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 404 }));
+    });
+
+    render(<App />);
+
+    // Auto-tier selects comfort when ₹20,000 budget fits comfort estimate
+    await waitFor(() => {
+      expect(screen.getByLabelText<HTMLSelectElement>("Hotel Tier").value).toBe("comfort");
+    });
+
+    // Lowering budget to ₹2,000 shows pre-submit warning banner and reverts auto-tier to budget
+    fireEvent.change(screen.getByLabelText("Total Budget (INR)"), { target: { value: "2000" } });
+    expect(await screen.findByTestId("precheck-budget-banner")).toBeInTheDocument();
+    expect(screen.getByText(/cheapest realistic estimate/i)).toBeInTheDocument();
+
+    // Hotel switcher renders cheaper alternative and switches cleanly via PATCH /hotel
+    await waitFor(() => {
+      expect(screen.getByText("Cheaper alternative")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Select hotel Pearl Palace Heritage htl_jai_02" }));
+    await waitFor(() => {
+      expect(screen.getAllByText(/₹10,120/i).length).toBeGreaterThanOrEqual(1);
+    });
+  });
 });

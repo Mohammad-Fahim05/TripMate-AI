@@ -4,6 +4,7 @@ import {
   useApplyBudgetLever,
   useCityAttractions,
   useRegenerateDay,
+  useSwitchHotel,
   useSwitchTransport,
   useUpdateDayActivities,
 } from "../hooks/useTripPlanner";
@@ -52,12 +53,14 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
   const { plan } = detail;
   const { budget_summary: budget, transport, hotel, itinerary } = plan;
   const rankedOptions = plan.ranked_transport_options ?? [];
+  const hotelOptions = plan.hotel_options ?? [];
   const budgetLevers = detail.budget_levers ?? [];
 
   const attractionsQuery = useCityAttractions(plan.destination_city_id);
   const updateActivities = useUpdateDayActivities();
   const regenerateDay = useRegenerateDay();
   const switchTransport = useSwitchTransport();
+  const switchHotel = useSwitchHotel();
   const applyLever = useApplyBudgetLever();
 
   const [editingDay, setEditingDay] = useState<number | null>(null);
@@ -118,6 +121,16 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
   function handleSwitchTransport(recordId: string) {
     setActionError(null);
     switchTransport.mutate(
+      { planId: detail.id, recordId },
+      {
+        onError: (err) => setActionError(err.message),
+      }
+    );
+  }
+
+  function handleSwitchHotel(recordId: string) {
+    setActionError(null);
+    switchHotel.mutate(
       { planId: detail.id, recordId },
       {
         onError: (err) => setActionError(err.message),
@@ -265,14 +278,80 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
             <ProvenanceBadge label={hotel.provenance} />
           </div>
           <p className="mt-2 text-sm font-semibold text-[#8A6D05]">
-            {hotel.name} ({hotel.neighborhood})
+            {hotel.name} ({hotel.neighborhood}) ·{" "}
+            <span className="capitalize">{hotel.tier}</span>
           </p>
           <p className="mt-1 text-xs text-[#747E88]">{hotel.rationale}</p>
           <p className="mt-3 font-mono text-sm font-bold text-[#38424D]">
-            {formatInr(hotel.nightly_rate_inr)}/night × {hotel.rooms_required}{" "}
-            {hotel.rooms_required === 1 ? "room" : "rooms"} × {hotel.nights}{" "}
-            {hotel.nights === 1 ? "night" : "nights"} = {formatInr(hotel.total_hotel_inr)}
+            {hotel.min_nightly_rate_inr && hotel.max_nightly_rate_inr
+              ? `${formatInrRange(hotel.min_nightly_rate_inr, hotel.max_nightly_rate_inr)}/night (base ${formatInr(hotel.nightly_rate_inr)})`
+              : `${formatInr(hotel.nightly_rate_inr)}/night`}{" "}
+            × {hotel.rooms_required} {hotel.rooms_required === 1 ? "room" : "rooms"} ×{" "}
+            {hotel.nights} {hotel.nights === 1 ? "night" : "nights"} ={" "}
+            {formatInr(hotel.total_hotel_inr)}
           </p>
+
+          {hotelOptions.length > 0 ? (
+            <div className="mt-4 overflow-x-auto rounded-xl border border-slate-100">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#F9FAFB] text-[11px] font-semibold text-[#38424D] uppercase">
+                  <tr>
+                    <th className="px-3 py-2">Property</th>
+                    <th className="px-3 py-2">Nightly</th>
+                    <th className="px-3 py-2">Stay Total</th>
+                    <th className="no-print px-3 py-2 text-right">Select</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {hotelOptions.map((opt) => {
+                    const isSelected = opt.is_selected || opt.record_id === hotel.record_id;
+                    return (
+                      <tr
+                        key={opt.record_id}
+                        className={isSelected ? "bg-[#EEC41E]/10" : "bg-white"}
+                      >
+                        <td className="px-3 py-2 align-top">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-[#38424D]">{opt.name}</span>
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-[#38424D] capitalize">
+                              {opt.tier}
+                            </span>
+                            {opt.is_cheaper_alternative ? (
+                              <span className="rounded-full bg-[#EEC41E]/25 px-2 py-0.5 text-[10px] font-semibold text-[#8A6D05]">
+                                Cheaper alternative
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="text-[11px] text-[#747E88]">{opt.neighborhood}</p>
+                        </td>
+                        <td className="px-3 py-2 align-top whitespace-nowrap font-mono text-[#38424D]">
+                          {formatInrRange(opt.min_nightly_rate_inr, opt.max_nightly_rate_inr)}
+                        </td>
+                        <td className="px-3 py-2 align-top whitespace-nowrap font-mono font-semibold text-[#38424D]">
+                          {formatInr(opt.total_hotel_inr)}
+                        </td>
+                        <td className="no-print px-3 py-2 align-top text-right">
+                          <button
+                            type="button"
+                            disabled={isSelected || switchHotel.isPending}
+                            onClick={() => handleSwitchHotel(opt.record_id)}
+                            aria-label={`Select hotel ${opt.name} ${opt.record_id}`}
+                            className={`rounded-full px-3 py-1 text-[11px] font-bold transition focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none ${
+                              isSelected
+                                ? "bg-[#38424D] text-white"
+                                : "border border-[#EEC41E] bg-white text-[#38424D] hover:bg-[#EEC41E]"
+                            } disabled:opacity-60`}
+                          >
+                            {isSelected ? "Selected" : "Switch"}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
         </div>
       </div>
 

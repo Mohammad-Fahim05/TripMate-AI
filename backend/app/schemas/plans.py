@@ -50,6 +50,14 @@ class TransportSwitchRequest(BaseModel):
     record_id: str = Field(min_length=1)
 
 
+class HotelSwitchRequest(BaseModel):
+    """Payload for PATCH /api/v1/plans/{plan_id}/hotel."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    record_id: str = Field(min_length=1)
+
+
 class TripPlanCreateResponse(BaseModel):
     """Response from POST /api/v1/plans after queuing background execution."""
 
@@ -178,3 +186,36 @@ class TripPlanDetailResponse(BaseModel):
     plan: FinalTripPlanPayload
     events: list[AgentEventItem]
     budget_levers: list[BudgetLever] = Field(default_factory=list)
+
+
+class CatalogTierEstimate(BaseModel):
+    """Estimated INR total and nightly hotel range for one stay tier on a route."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tier: StayTier
+    estimated_total_inr: Decimal
+    min_nightly_rate_inr: Decimal
+    max_nightly_rate_inr: Decimal
+    fits_budget: bool
+
+
+class CatalogEstimateResponse(BaseModel):
+    """Fast deterministic pre-submit budget check for GET /api/v1/catalog/estimate."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    origin_city_id: str
+    origin_city_name: str
+    destination_city_id: str
+    destination_city_name: str
+    nights: int
+    days: int
+    travelers: int
+    budget_inr: Decimal
+    per_person_per_day_inr: Decimal
+    recommended_tier: StayTier
+    cheapest_realistic_total_inr: Decimal
+    fits_cheapest: bool
+    warning_message: str | None = None
+    tier_estimates: list[CatalogTierEstimate]

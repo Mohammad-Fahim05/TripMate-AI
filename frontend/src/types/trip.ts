@@ -159,6 +159,8 @@ export interface ValidatedHotelPlan {
   tier: "budget" | "midrange" | "comfort";
   neighborhood: string;
   nightly_rate_inr: string;
+  min_nightly_rate_inr?: string | null;
+  max_nightly_rate_inr?: string | null;
   rooms_required: number;
   nights: number;
   total_hotel_inr: string;
@@ -168,6 +170,22 @@ export interface ValidatedHotelPlan {
   provenance: Provenance;
   source_note: string;
   rationale: string;
+}
+
+export interface HotelOptionSummary {
+  record_id: string;
+  name: string;
+  category: "hotel" | "guest_house" | "hostel";
+  tier: "budget" | "midrange" | "comfort";
+  neighborhood: string;
+  nightly_rate_inr: string;
+  min_nightly_rate_inr: string;
+  max_nightly_rate_inr: string;
+  total_hotel_inr: string;
+  provenance: Provenance;
+  rationale: string;
+  is_selected: boolean;
+  is_cheaper_alternative: boolean;
 }
 
 export interface ValidatedActivitySlot {
@@ -212,6 +230,7 @@ export interface FinalTripPlanPayload {
   transport: ValidatedTransportPlan;
   ranked_transport_options?: RankedTransportOption[];
   hotel: ValidatedHotelPlan;
+  hotel_options?: HotelOptionSummary[];
   itinerary: ValidatedItineraryPlan;
   budget_summary: BudgetSummary;
   narrative: string;
@@ -269,4 +288,29 @@ export interface DayActivityEditItem {
   start_hour: number;
   end_hour: number;
   activity_note: string;
+}
+
+export interface CatalogTierEstimate {
+  tier: "budget" | "midrange" | "comfort";
+  estimated_total_inr: string;
+  min_nightly_rate_inr: string;
+  max_nightly_rate_inr: string;
+  fits_budget: boolean;
+}
+
+export interface CatalogEstimateResponse {
+  origin_city_id: string;
+  origin_city_name: string;
+  destination_city_id: string;
+  destination_city_name: string;
+  nights: number;
+  days: number;
+  travelers: number;
+  budget_inr: string;
+  per_person_per_day_inr: string;
+  recommended_tier: "budget" | "midrange" | "comfort";
+  cheapest_realistic_total_inr: string;
+  fits_cheapest: boolean;
+  warning_message?: string | null;
+  tier_estimates: CatalogTierEstimate[];
 }

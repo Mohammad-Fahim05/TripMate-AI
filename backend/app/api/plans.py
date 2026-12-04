@@ -16,6 +16,7 @@ from app.schemas.plans import (
     BudgetOptionsResponse,
     DayActivitiesUpdateRequest,
     DayRegenerateRequest,
+    HotelSwitchRequest,
     TransportSwitchRequest,
     TripPlanCreateRequest,
     TripPlanCreateResponse,
@@ -31,6 +32,7 @@ from app.services.planning_service import (
     list_session_plans,
     regenerate_day_itinerary,
     run_planning_job,
+    switch_plan_hotel,
     switch_plan_transport,
     update_day_activities,
 )
@@ -271,6 +273,29 @@ def patch_plan_transport(
     plan_row = get_owned_plan(db, plan_id, current_session.id)
     catalog: TripCatalog = request.app.state.catalog
     return switch_plan_transport(
+        db=db,
+        plan_row=plan_row,
+        record_id=payload.record_id,
+        catalog=catalog,
+    )
+
+
+@router.patch(
+    "/{plan_id}/hotel",
+    response_model=TripPlanDetailResponse,
+    summary="Switch selected hotel deterministically and recalculate Decimal budget",
+)
+def patch_plan_hotel(
+    plan_id: str,
+    payload: HotelSwitchRequest,
+    request: Request,
+    db: Session = Depends(get_db),  # noqa: B008
+    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+) -> TripPlanDetailResponse:
+    """Switch between grounded hotel options and recompute INR Decimal totals."""
+    plan_row = get_owned_plan(db, plan_id, current_session.id)
+    catalog: TripCatalog = request.app.state.catalog
+    return switch_plan_hotel(
         db=db,
         plan_row=plan_row,
         record_id=payload.record_id,

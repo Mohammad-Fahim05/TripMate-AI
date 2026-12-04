@@ -41,6 +41,13 @@ def test_committed_offline_data_is_valid_and_covers_8_indian_cities() -> None:
         city_atts = [a for a in catalog.attractions if a.city_id == city.city_id]
         assert 12 <= len(city_atts) <= 15
 
+    # Step 2: every city has >= 2 grounded hotels in each tier (budget, midrange, comfort)
+    for city in catalog.cities:
+        city_hotels = [h for h in catalog.hotels if h.city_id == city.city_id]
+        for tier in ("budget", "midrange", "comfort"):
+            tier_hotels = [h for h in city_hotels if h.tier == tier]
+            assert len(tier_hotels) >= 2, f"{city.city_id} missing >=2 hotels for tier={tier}"
+
     # Sprint 1: Delhi <-> Goa train & DEL <-> GOI flight + all >800km routes have rail or air
     train_pairs = {
         (t.origin_city_id, t.destination_city_id)
