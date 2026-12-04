@@ -6,8 +6,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.agents.scorer import ScoringPreset
 from app.schemas.catalog import Provenance
-from app.schemas.trip import BudgetSummary, StayTier
+from app.schemas.trip import BudgetSummary, ProvenanceKind, StayTier
 from app.services.transport_provider import TransportOption
 
 
@@ -49,6 +50,26 @@ class ItineraryDraftOutput(BaseModel):
     slots: list[ItinerarySlotDraft] = Field(min_length=1)
 
 
+class DayProseItem(BaseModel):
+    """Per-day pacing strategy note emitted by Final Response Agent."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    day_number: int = Field(ge=1, le=60)
+    day_strategy_note: str = Field(min_length=4, max_length=300)
+
+
+class StopProseItem(BaseModel):
+    """Grounded editorial narrative and pill tip for a single itinerary stop."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    day_number: int = Field(ge=1, le=60)
+    attraction_record_id: str = Field(min_length=1)
+    narrative: str = Field(min_length=10, max_length=900)
+    contextual_tip: str = Field(min_length=4, max_length=250)
+
+
 class FinalProseOutput(BaseModel):
     """Strict LLM schema for Final Response Agent using safe numeric placeholders."""
 
@@ -57,6 +78,8 @@ class FinalProseOutput(BaseModel):
     summary_template: str = Field(min_length=10, max_length=1500)
     highlights: list[str] = Field(min_length=1, max_length=6)
     travel_tips: list[str] = Field(min_length=1, max_length=6)
+    day_strategies: list[DayProseItem] = Field(default_factory=list)
+    stop_narratives: list[StopProseItem] = Field(default_factory=list)
 
 
 class RankedTransportOption(BaseModel):
@@ -68,6 +91,12 @@ class RankedTransportOption(BaseModel):
     option: TransportOption
     score: Decimal
     comparison_reason: str
+    total_score: Decimal = Decimal("0.00")
+    cost_score: Decimal = Decimal("0.00")
+    time_score: Decimal = Decimal("0.00")
+    comfort_score: Decimal = Decimal("0.00")
+    confidence_score: Decimal = Decimal("0.00")
+    preset_scores: dict[ScoringPreset, Decimal] = Field(default_factory=dict)
 
 
 class ValidatedTransportPlan(BaseModel):
@@ -103,6 +132,8 @@ class ValidatedHotelPlan(BaseModel):
     latitude: float
     longitude: float
     provenance: Provenance
+    provenance_kind: ProvenanceKind = "ASSUMPTION_ENVELOPE"
+    calculation_note: str = ""
     source_note: str
     rationale: str
 
@@ -131,10 +162,18 @@ class HotelOptionSummary(BaseModel):
     latitude: float
     longitude: float
     provenance: Provenance
+    provenance_kind: ProvenanceKind = "ASSUMPTION_ENVELOPE"
+    calculation_note: str = ""
     source_note: str
     rationale: str
     is_selected: bool = False
     is_cheaper_alternative: bool = False
+    total_score: Decimal = Decimal("0.00")
+    cost_score: Decimal = Decimal("0.00")
+    time_score: Decimal = Decimal("0.00")
+    comfort_score: Decimal = Decimal("0.00")
+    confidence_score: Decimal = Decimal("0.00")
+    preset_scores: dict[ScoringPreset, Decimal] = Field(default_factory=dict)
 
 
 class ValidatedActivitySlot(BaseModel):
@@ -156,7 +195,11 @@ class ValidatedActivitySlot(BaseModel):
     latitude: float
     longitude: float
     provenance: Provenance
+    provenance_kind: ProvenanceKind = "RULE_BASED_ESTIMATE"
+    calculation_note: str = ""
     activity_note: str
+    narrative: str = ""
+    contextual_tip: str = ""
 
 
 class ValidatedItineraryDay(BaseModel):
@@ -167,6 +210,11 @@ class ValidatedItineraryDay(BaseModel):
     day_number: int
     trip_date: date
     weekday: str
+    day_strategy_note: str = ""
+    temp_max_c: float | None = None
+    temp_min_c: float | None = None
+    precip_prob: int | None = None
+    holiday_name: str | None = None
     slots: list[ValidatedActivitySlot]
 
 

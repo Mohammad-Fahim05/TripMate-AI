@@ -14,6 +14,7 @@ TransportMode = Literal["train", "bus", "cab", "flight"]
 TransportPreference = Literal["any", "train", "bus", "cab", "flight"]
 TravelPace = Literal["relaxed", "balanced", "packed"]
 FeasibilityStatus = Literal["feasible", "tight", "insufficient"]
+ProvenanceKind = Literal["RULE_BASED_ESTIMATE", "ASSUMPTION_ENVELOPE", "UNKNOWN"]
 
 
 class TripProfile(BaseModel):
@@ -79,6 +80,18 @@ class TripProfile(BaseModel):
         return self.nights
 
 
+class CostLineItem(BaseModel):
+    """Single cost line item with transparency provenance kind and formula note."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+    label: str
+    amount_inr: Decimal
+    provenance_kind: ProvenanceKind
+    calculation_note: str
+
+
 class BudgetBreakdown(BaseModel):
     """Itemized INR budget breakdown computed strictly with Decimal."""
 
@@ -91,6 +104,7 @@ class BudgetBreakdown(BaseModel):
     contingency_inr: Decimal
     subtotal_inr: Decimal
     estimated_minimum_total_inr: Decimal
+    line_items: list[CostLineItem] = Field(default_factory=list)
 
 
 class BudgetSummary(BaseModel):

@@ -10,6 +10,7 @@ from typing import TypeVar
 from pydantic import BaseModel, ValidationError
 
 from app.agents.hotel_pricing import compute_seasonal_hotel_rates
+from app.agents.scorer import score_hotel_options
 from app.core.decimal_utils import ceil_div, quantize_inr
 from app.guardrails.input_guardrails import TokenBudgetExceededError
 from app.schemas.agents import (
@@ -25,7 +26,13 @@ from app.schemas.agents import (
     ValidatedTransportPlan,
 )
 from app.schemas.catalog import AttractionRecord, CityRecord, HotelRecord
-from app.schemas.trip import BudgetSummary, TripProfile
+from app.schemas.trip import BudgetSummary, ProvenanceKind, TripProfile
+from app.services.context_providers import (
+    RAINY_PRECIP_THRESHOLD,
+    DailyWeatherForecast,
+    DayContextBundle,
+    is_indoor_attraction,
+)
 from app.services.transport_provider import TransportOption
 
 TModel = TypeVar("TModel", bound=BaseModel)
@@ -39,6 +46,11 @@ _URL_RE = re.compile(r"(https?://\S+|javascript:\S+)", re.I)
 _PLACEHOLDER_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}")
 _RAW_CURRENCY_RE = re.compile(
     r"(?:₹\s*\d|Rs\.?\s*\d|INR\s*\d|\b\d{1,3}(?:,\d{2,3})+\b|\b\d+\.\d{2}\b)",
+    re.I,
+)
+_CURRENCY_AMOUNT_RE = re.compile(
+    r"(?:₹|Rs\.?|INR|\$|USD)\s*([0-9][0-9,]*(?:\.[0-9]+)?)|"
+    r"\b([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:rupees|INR)\b",
     re.I,
 )
 
@@ -204,6 +216,10 @@ def build_hotel_option_summary(
         season_mult = Decimal("1.00")
 
     total_hotel = quantize_inr(Decimal(rooms_required) * eff_nightly * Decimal(nights))
+    calc_note = (
+        f"{rooms_required} room(s) × {nights} night(s) × ₹{eff_nightly}/night "
+        f"({season_label}, {season_mult}×)"
+    )
     return HotelOptionSummary(
         record_id=record.record_id,
         city_id=record.city_id,
@@ -223,6 +239,8 @@ def build_hotel_option_summary(
         latitude=record.latitude,
         longitude=record.longitude,
         provenance=record.provenance,
+        provenance_kind="ASSUMPTION_ENVELOPE",
+        calculation_note=calc_note,
         source_note=record.source_note,
         rationale=rationale,
         is_selected=is_selected,
@@ -239,6 +257,8 @@ def build_hotel_options_list(
     is_over_budget: bool = False,
     low_multiplier: Decimal = Decimal("0.90"),
     high_multiplier: Decimal = Decimal("1.15"),
+    center_lat: float | None = None,
+    center_lng: float | None = None,
 ) -> list[HotelOptionSummary]:
     """Return top 3 matching hotels in chosen tier plus 1 cheaper alternative if over budget."""
     city_candidates = [h for h in candidates if h.city_id == selected.city_id]
@@ -318,6 +338,23 @@ def build_hotel_options_list(
         if cheaper_filtered:
             options.append(cheaper_filtered[0])
 
+    if options:
+        score_map = score_hotel_options(
+            options,
+            preset="balanced",
+            center_lat=center_lat,
+            center_lng=center_lng,
+        )
+        for opt in options:
+            breakdown = score_map.get(opt.record_id)
+            if breakdown is not None:
+                opt.total_score = breakdown.total_score
+                opt.cost_score = breakdown.cost_score
+                opt.time_score = breakdown.time_score
+                opt.comfort_score = breakdown.comfort_score
+                opt.confidence_score = breakdown.confidence_score
+                opt.preset_scores = dict(breakdown.preset_scores)
+
     return options
 
 
@@ -362,6 +399,10 @@ def verify_hotel_selection(
         high_multiplier=high_multiplier,
     )
     total_hotel = quantize_inr(Decimal(rooms_required) * eff_nightly * Decimal(profile.nights))
+    calc_note = (
+        f"{rooms_required} room(s) × {profile.nights} night(s) × ₹{eff_nightly}/night "
+        f"({season.label}, {season.multiplier}×)"
+    )
 
     return (
         ValidatedHotelPlan(
@@ -383,6 +424,8 @@ def verify_hotel_selection(
             latitude=chosen.latitude,
             longitude=chosen.longitude,
             provenance=chosen.provenance,
+            provenance_kind="ASSUMPTION_ENVELOPE",
+            calculation_note=calc_note,
             source_note=chosen.source_note,
             rationale=rationale,
         ),
@@ -461,12 +504,193 @@ def resolve_pacing_block_record(
     )
 
 
+def resolve_attraction_provenance_kind(
+    attraction: AttractionRecord,
+    *,
+    num_travelers: int,
+) -> tuple[ProvenanceKind, str]:
+    """Map an attraction record to its ProvenanceKind and concise calculation note."""
+    if attraction.provenance == "OSM_ESTIMATE":
+        if attraction.entry_fee_inr > Decimal("0.00"):
+            note = (
+                "Unpublished OSM gate fee — category placeholder "
+                f"₹{attraction.entry_fee_inr}/person "
+                f"× {num_travelers} traveler(s); confirm at ticket counter."
+            )
+        else:
+            note = "OpenStreetMap landmark with unpublished entry fee; verify on-site."
+        return "UNKNOWN", note
+    if is_valid_pacing_block_id(attraction.record_id):
+        return (
+            "ASSUMPTION_ENVELOPE",
+            "Flexible local pacing block (zero ticket fee; optional food/shopping excluded).",
+        )
+    if attraction.entry_fee_inr == Decimal("0.00"):
+        return "RULE_BASED_ESTIMATE", "Free public entry (₹0.00 ticket tariff)."
+    return (
+        "RULE_BASED_ESTIMATE",
+        f"Catalog entry tariff ₹{attraction.entry_fee_inr}/person × {num_travelers} traveler(s).",
+    )
+
+
+def build_deterministic_day_strategy_note(
+    *,
+    day_number: int,
+    total_days: int,
+    pace: str,
+    weather: DailyWeatherForecast | None,
+    holiday_name: str | None,
+) -> str:
+    """Produce a concise deterministic pacing tip grounded in day order, weather, and holidays."""
+    parts: list[str] = []
+    if total_days >= 2 and day_number == 1:
+        parts.append(
+            "Day 1 is deliberately light — arrival day, nothing heavy before afternoon check-in."
+        )
+    elif total_days >= 2 and day_number == total_days:
+        parts.append(
+            f"Day {day_number} keeps the morning focused before return departure."
+        )
+    else:
+        parts.append(
+            f"Day {day_number} follows {pace} pacing with spaced morning and afternoon windows."
+        )
+
+    if weather is not None and weather.is_rainy and weather.precip_prob is not None:
+        parts.append(
+            f"Wet weather likely ({weather.precip_prob}% rain) — indoor spots placed earlier."
+        )
+    if holiday_name:
+        parts.append(f"Public holiday ({holiday_name}) — expect extra queues and verify hours.")
+    return " ".join(parts)
+
+
+def build_deterministic_stop_prose(
+    slot: ValidatedActivitySlot,
+    *,
+    attraction: AttractionRecord | None,
+    destination_name: str,
+    weather: DailyWeatherForecast | None,
+    holiday_name: str | None,
+) -> tuple[str, str]:
+    """Generate 2-3 grounded sentences and a concise contextual tip without invented facts."""
+    is_block = is_valid_pacing_block_id(slot.attraction_record_id)
+    cat_label = slot.category.replace("_", " ")
+    hours_span = max(1, slot.end_hour - slot.start_hour)
+    if is_block:
+        narrative = (
+            f"Spend {slot.start_hour:02d}:00–{slot.end_hour:02d}:00 on {slot.name.lower()} "
+            f"around {slot.neighborhood} in {destination_name}. "
+            f"{slot.activity_note}"
+        )
+    else:
+        closed_note = (
+            f"Closed on {', '.join(attraction.closed_days)}."
+            if attraction is not None and attraction.closed_days
+            else "Open across standard daytime visiting hours."
+        )
+        source_ctx = (
+            attraction.source_note.rstrip(".")
+            if attraction is not None and attraction.source_note
+            else f"{destination_name} {cat_label} stop"
+        )
+        narrative = (
+            f"Visit {slot.name} ({cat_label}) in {slot.neighborhood} from "
+            f"{slot.start_hour:02d}:00 to {slot.end_hour:02d}:00 (~{hours_span}h window). "
+            f"{source_ctx}. {closed_note}"
+        )
+
+    if weather is not None and weather.is_rainy and weather.precip_prob is not None:
+        tip = (
+            f"Weather adjustment ({weather.precip_prob}% rain): indoor stops moved earlier; "
+            "carry an umbrella."
+        )
+    elif holiday_name:
+        tip = f"{holiday_name} holiday: arrive early and confirm gate timings."
+    elif slot.provenance_kind == "UNKNOWN" or slot.provenance == "OSM_ESTIMATE":
+        tip = "Verify live ticket price and gate hours locally (OSM estimate)."
+    elif slot.entry_fee_per_person_inr == Decimal("0.00"):
+        tip = "Zero gate fee — check local transit wait times before heading out."
+    else:
+        tip = "Verify counter prices & same-day timings before boarding local transit."
+
+    return narrative, tip
+
+
+def _apply_day_context_and_rain_order(
+    *,
+    day_num: int,
+    total_days: int,
+    trip_date: date,
+    slots: list[ValidatedActivitySlot],
+    pace: str,
+    destination_name: str,
+    by_id: dict[str, AttractionRecord],
+    day_context: DayContextBundle | None,
+) -> ValidatedItineraryDay:
+    """Attach weather/holiday metadata, prioritize indoor slots when rainy, and fill prose."""
+    weather = day_context.weather_by_date.get(trip_date) if day_context else None
+    holiday_info = day_context.holidays_by_date.get(trip_date) if day_context else None
+    holiday_name = holiday_info.local_name if holiday_info is not None else None
+
+    ordered_slots = list(slots)
+    if weather is not None and weather.is_rainy and len(ordered_slots) > 1:
+        windows = sorted((s.start_hour, s.end_hour) for s in ordered_slots)
+        reordered = sorted(
+            ordered_slots,
+            key=lambda s: (0 if is_indoor_attraction(category=s.category, name=s.name) else 1),
+        )
+        ordered_slots = [
+            s.model_copy(update={"start_hour": win_start, "end_hour": win_end})
+            for s, (win_start, win_end) in zip(reordered, windows, strict=True)
+        ]
+
+    enriched_slots: list[ValidatedActivitySlot] = []
+    for s in ordered_slots:
+        attr = by_id.get(s.attraction_record_id)
+        det_narrative, det_tip = build_deterministic_stop_prose(
+            s,
+            attraction=attr,
+            destination_name=destination_name,
+            weather=weather,
+            holiday_name=holiday_name,
+        )
+        enriched_slots.append(
+            s.model_copy(
+                update={
+                    "narrative": s.narrative or det_narrative,
+                    "contextual_tip": s.contextual_tip or det_tip,
+                }
+            )
+        )
+
+    day_strategy = build_deterministic_day_strategy_note(
+        day_number=day_num,
+        total_days=total_days,
+        pace=pace,
+        weather=weather,
+        holiday_name=holiday_name,
+    )
+    return ValidatedItineraryDay(
+        day_number=day_num,
+        trip_date=trip_date,
+        weekday=trip_date.strftime("%A"),
+        day_strategy_note=day_strategy,
+        temp_max_c=weather.temp_max_c if weather is not None else None,
+        temp_min_c=weather.temp_min_c if weather is not None else None,
+        precip_prob=weather.precip_prob if weather is not None else None,
+        holiday_name=holiday_name,
+        slots=enriched_slots,
+    )
+
+
 def validate_and_build_itinerary(
     *,
     draft: ItineraryDraftOutput | None,
     attractions: list[AttractionRecord],
     profile: TripProfile,
     destination_city: CityRecord | None = None,
+    day_context: DayContextBundle | None = None,
 ) -> tuple[ValidatedItineraryPlan | None, list[str], list[str]]:
     """Validate day count, zero duplicates, overlaps, closed days, and catalog grounding."""
     if draft is None:
@@ -526,6 +750,9 @@ def validate_and_build_itinerary(
         violations.extend(note_violations)
 
         group_fee = quantize_inr(attraction.entry_fee_inr * Decimal(profile.num_travelers))
+        prov_kind, calc_note = resolve_attraction_provenance_kind(
+            attraction, num_travelers=profile.num_travelers
+        )
         day_slots[slot.day_number].append(
             ValidatedActivitySlot(
                 attraction_record_id=attraction.record_id,
@@ -542,6 +769,8 @@ def validate_and_build_itinerary(
                 latitude=attraction.latitude,
                 longitude=attraction.longitude,
                 provenance=attraction.provenance,
+                provenance_kind=prov_kind,
+                calculation_note=calc_note,
                 activity_note=note_clean,
             )
         )
@@ -569,11 +798,15 @@ def validate_and_build_itinerary(
             total_entry + sum((s.group_entry_fee_inr for s in slots), Decimal("0.00"))
         )
         days_list.append(
-            ValidatedItineraryDay(
-                day_number=day_num,
+            _apply_day_context_and_rain_order(
+                day_num=day_num,
+                total_days=profile.days,
                 trip_date=trip_date,
-                weekday=trip_date.strftime("%A"),
                 slots=slots,
+                pace=profile.pace,
+                destination_name=profile.destination_city_name,
+                by_id=by_id,
+                day_context=day_context,
             )
         )
 
@@ -591,6 +824,9 @@ def _build_slot_from_record(
     note: str,
 ) -> ValidatedActivitySlot:
     group_fee = quantize_inr(record.entry_fee_inr * Decimal(num_travelers))
+    prov_kind, calc_note = resolve_attraction_provenance_kind(
+        record, num_travelers=num_travelers
+    )
     return ValidatedActivitySlot(
         attraction_record_id=record.record_id,
         name=record.name,
@@ -606,6 +842,8 @@ def _build_slot_from_record(
         latitude=record.latitude,
         longitude=record.longitude,
         provenance=record.provenance,
+        provenance_kind=prov_kind,
+        calculation_note=calc_note,
         activity_note=note,
     )
 
@@ -616,21 +854,28 @@ def deterministic_itinerary_fallback(
     profile: TripProfile,
     warnings: list[str] | None = None,
     destination_city: CityRecord | None = None,
+    day_context: DayContextBundle | None = None,
 ) -> ValidatedItineraryPlan:
     """Build a conflict-free unique itinerary with light arrival/departure pacing & zero repeats."""
     days_list: list[ValidatedItineraryDay] = []
     total_entry = Decimal("0.00")
     used_ids: set[str] = set()
     block_seq = 0
+    by_id = {a.record_id: a for a in attractions}
 
     for day_num in range(1, profile.days + 1):
         trip_date = profile.start_date + timedelta(days=day_num - 1)
         weekday = trip_date.strftime("%A")
+        weather = day_context.weather_by_date.get(trip_date) if day_context else None
         unused_open = [
             a
             for a in attractions
             if weekday not in a.closed_days and a.record_id not in used_ids
         ]
+        if weather is not None and weather.is_rainy:
+            unused_open.sort(
+                key=lambda a: (0 if is_indoor_attraction(category=a.category, name=a.name) else 1)
+            )
 
         # Pacing rules: arrival (Day 1) light afternoon; middle days >= 2 slots;
         # departure (last day when days >= 2) light morning slot.
@@ -685,11 +930,15 @@ def deterministic_itinerary_fallback(
             slots.append(slot_obj)
 
         days_list.append(
-            ValidatedItineraryDay(
-                day_number=day_num,
+            _apply_day_context_and_rain_order(
+                day_num=day_num,
+                total_days=profile.days,
                 trip_date=trip_date,
-                weekday=weekday,
                 slots=slots,
+                pace=profile.pace,
+                destination_name=profile.destination_city_name,
+                by_id=by_id,
+                day_context=day_context,
             )
         )
 
@@ -700,25 +949,104 @@ def deterministic_itinerary_fallback(
     )
 
 
+def collect_ledger_amounts(
+    *,
+    budget_summary: BudgetSummary,
+    transport_plan: ValidatedTransportPlan | None = None,
+    hotel_plan: ValidatedHotelPlan | None = None,
+    itinerary_plan: ValidatedItineraryPlan | None = None,
+) -> set[Decimal]:
+    """Collect every authorized quantized Decimal INR figure from the plan ledger."""
+    b = budget_summary.breakdown
+    amounts: set[Decimal] = {
+        quantize_inr(budget_summary.requested_budget_inr),
+        quantize_inr(budget_summary.estimated_minimum_total_inr),
+        quantize_inr(budget_summary.min_estimate_inr),
+        quantize_inr(budget_summary.max_estimate_inr),
+        quantize_inr(budget_summary.difference_inr),
+        quantize_inr(abs(budget_summary.difference_inr)),
+        quantize_inr(budget_summary.per_person_estimated_inr),
+        quantize_inr(b.transport_inr),
+        quantize_inr(b.hotel_inr),
+        quantize_inr(b.food_inr),
+        quantize_inr(b.local_transit_inr),
+        quantize_inr(b.contingency_inr),
+        quantize_inr(b.subtotal_inr),
+        quantize_inr(b.estimated_minimum_total_inr),
+    }
+    if transport_plan is not None:
+        opt = transport_plan.option
+        amounts.add(quantize_inr(opt.one_way_group_fare_inr))
+        amounts.add(quantize_inr(opt.round_trip_group_fare_inr))
+        if opt.min_round_trip_inr is not None:
+            amounts.add(quantize_inr(opt.min_round_trip_inr))
+        if opt.max_round_trip_inr is not None:
+            amounts.add(quantize_inr(opt.max_round_trip_inr))
+    if hotel_plan is not None:
+        amounts.add(quantize_inr(hotel_plan.nightly_rate_inr))
+        amounts.add(quantize_inr(hotel_plan.total_hotel_inr))
+        if hotel_plan.min_nightly_rate_inr is not None:
+            amounts.add(quantize_inr(hotel_plan.min_nightly_rate_inr))
+        if hotel_plan.max_nightly_rate_inr is not None:
+            amounts.add(quantize_inr(hotel_plan.max_nightly_rate_inr))
+    if itinerary_plan is not None:
+        amounts.add(quantize_inr(itinerary_plan.total_entry_fees_inr))
+        for day in itinerary_plan.days:
+            for slot in day.slots:
+                amounts.add(quantize_inr(slot.entry_fee_per_person_inr))
+                amounts.add(quantize_inr(slot.group_entry_fee_inr))
+                if slot.foreign_fee_inr is not None:
+                    amounts.add(quantize_inr(slot.foreign_fee_inr))
+    return amounts
+
+
+def find_ungrounded_currency_figures(text: str, allowed_amounts: set[Decimal]) -> list[str]:
+    """Return any currency figures in prose that are not present in the Decimal ledger."""
+    if not text:
+        return []
+    invalid: list[str] = []
+    for match in _CURRENCY_AMOUNT_RE.finditer(text):
+        num_str = match.group(1) or match.group(2)
+        if not num_str:
+            continue
+        cleaned_num = num_str.replace(",", "")
+        try:
+            parsed = quantize_inr(Decimal(cleaned_num))
+        except Exception:
+            invalid.append(match.group(0).strip())
+            continue
+        if parsed not in allowed_amounts:
+            invalid.append(match.group(0).strip())
+    return invalid
+
+
 def verify_and_render_final_prose(
     *,
     prose_output: FinalProseOutput | None,
     budget_summary: BudgetSummary,
     profile: TripProfile,
     allow_live_phrase: bool = False,
+    allowed_amounts: set[Decimal] | None = None,
 ) -> tuple[str, list[str], list[str], list[str]]:
-    """Verify safe placeholder prose (no raw currency digits or unknown placeholders)."""
+    """Verify safe placeholder prose (no ungrounded currency digits or unknown placeholders)."""
     violations: list[str] = []
     use_fallback = prose_output is None
     template = FIXED_FINAL_TEMPLATE
-    highlights = [
+    default_highlights = [
         f"{profile.origin_city_name} to {profile.destination_city_name} ({profile.days} days)",
         f"Selected {profile.stay_tier} stay tier with INR Decimal budgeting",
     ]
-    tips = [
+    default_tips = [
         "Verify attraction timings and local transit conditions before departure.",
         "Offline catalog figures are planning estimates, not live booking prices.",
     ]
+    highlights = list(default_highlights)
+    tips = list(default_tips)
+    ledger_amounts = (
+        allowed_amounts
+        if allowed_amounts is not None
+        else collect_ledger_amounts(budget_summary=budget_summary)
+    )
 
     if prose_output is not None:
         cleaned_tpl, tpl_violations = sanitize_prose_text(
@@ -737,17 +1065,34 @@ def verify_and_render_final_prose(
             violations.append("raw_currency_digits_detected")
             use_fallback = True
 
+        cleaned_highlights: list[str] = []
+        highlight_rejected = False
+        for item in prose_output.highlights:
+            clean_item, h_viols = sanitize_prose_text(item, allow_live_phrase=allow_live_phrase)
+            violations.extend(h_viols)
+            bad_nums = find_ungrounded_currency_figures(clean_item, ledger_amounts)
+            if bad_nums:
+                violations.append(f"ungrounded_currency_in_prose:{','.join(bad_nums)}")
+                highlight_rejected = True
+            cleaned_highlights.append(clean_item)
+
+        cleaned_tips: list[str] = []
+        tips_rejected = False
+        for item in prose_output.travel_tips:
+            clean_item, t_viols = sanitize_prose_text(item, allow_live_phrase=allow_live_phrase)
+            violations.extend(t_viols)
+            bad_nums = find_ungrounded_currency_figures(clean_item, ledger_amounts)
+            if bad_nums:
+                violations.append(f"ungrounded_currency_in_prose:{','.join(bad_nums)}")
+                tips_rejected = True
+            cleaned_tips.append(clean_item)
+
         if not use_fallback:
             template = cleaned_tpl
-
-        highlights = [
-            sanitize_prose_text(h, allow_live_phrase=allow_live_phrase)[0]
-            for h in prose_output.highlights
-        ]
-        tips = [
-            sanitize_prose_text(t, allow_live_phrase=allow_live_phrase)[0]
-            for t in prose_output.travel_tips
-        ]
+        if not highlight_rejected and cleaned_highlights:
+            highlights = cleaned_highlights
+        if not tips_rejected and cleaned_tips:
+            tips = cleaned_tips
     else:
         violations.append("schema_fallback:final_response")
 
@@ -764,3 +1109,123 @@ def verify_and_render_final_prose(
         rendered = re.sub(rf"\{{\{{\s*{key}\s*\}}\}}", val, rendered)
 
     return rendered, highlights, tips, violations
+
+
+def verify_and_apply_editorial_prose(
+    *,
+    itinerary: ValidatedItineraryPlan,
+    prose_output: FinalProseOutput | None,
+    profile: TripProfile,
+    attractions_by_id: dict[str, AttractionRecord],
+    allowed_amounts: set[Decimal],
+    allow_live_phrase: bool = False,
+) -> tuple[ValidatedItineraryPlan, list[str]]:
+    """Validate LLM day_strategy_note, narrative, and contextual_tip with numeric guardrails."""
+    violations: list[str] = []
+    day_note_map: dict[int, str] = {}
+    stop_map: dict[tuple[int, str], tuple[str, str]] = {}
+
+    if prose_output is not None:
+        for d_item in prose_output.day_strategies:
+            clean_note, d_viols = sanitize_prose_text(
+                d_item.day_strategy_note, allow_live_phrase=allow_live_phrase
+            )
+            violations.extend(d_viols)
+            bad_nums = find_ungrounded_currency_figures(clean_note, allowed_amounts)
+            if bad_nums:
+                violations.append(f"ungrounded_currency_in_day_strategy:{','.join(bad_nums)}")
+                continue
+            if clean_note:
+                day_note_map[d_item.day_number] = clean_note
+
+        for s_item in prose_output.stop_narratives:
+            clean_nar, n_viols = sanitize_prose_text(
+                s_item.narrative, allow_live_phrase=allow_live_phrase
+            )
+            clean_tip, tip_viols = sanitize_prose_text(
+                s_item.contextual_tip, allow_live_phrase=allow_live_phrase
+            )
+            violations.extend(n_viols)
+            violations.extend(tip_viols)
+            bad_nar_nums = find_ungrounded_currency_figures(clean_nar, allowed_amounts)
+            bad_tip_nums = find_ungrounded_currency_figures(clean_tip, allowed_amounts)
+            if bad_nar_nums or bad_tip_nums:
+                combined = bad_nar_nums + bad_tip_nums
+                violations.append(f"ungrounded_currency_in_stop_narrative:{','.join(combined)}")
+                continue
+            if clean_nar:
+                stop_map[(s_item.day_number, s_item.attraction_record_id)] = (
+                    clean_nar,
+                    clean_tip,
+                )
+
+    updated_days: list[ValidatedItineraryDay] = []
+    for day in itinerary.days:
+        weather = (
+            DailyWeatherForecast(
+                trip_date=day.trip_date,
+                temp_max_c=day.temp_max_c,
+                temp_min_c=day.temp_min_c,
+                precip_prob=day.precip_prob,
+            )
+            if day.temp_max_c is not None or day.precip_prob is not None
+            else None
+        )
+        det_day_note = day.day_strategy_note or build_deterministic_day_strategy_note(
+            day_number=day.day_number,
+            total_days=profile.days,
+            pace=profile.pace,
+            weather=weather,
+            holiday_name=day.holiday_name,
+        )
+        final_day_note = day_note_map.get(day.day_number, det_day_note)
+
+        updated_slots: list[ValidatedActivitySlot] = []
+        for slot in day.slots:
+            attr = attractions_by_id.get(slot.attraction_record_id)
+            det_nar, det_tip = build_deterministic_stop_prose(
+                slot,
+                attraction=attr,
+                destination_name=profile.destination_city_name,
+                weather=weather,
+                holiday_name=day.holiday_name,
+            )
+            llm_pair = stop_map.get((day.day_number, slot.attraction_record_id))
+            final_nar = (
+                llm_pair[0]
+                if llm_pair is not None and llm_pair[0]
+                else (slot.narrative or det_nar)
+            )
+            final_tip = (
+                llm_pair[1]
+                if llm_pair is not None and llm_pair[1]
+                else (slot.contextual_tip or det_tip)
+            )
+            # Always keep rain adjustment tip visible on rainy days (>= 60% precipitation)
+            if (
+                day.precip_prob is not None
+                and day.precip_prob >= RAINY_PRECIP_THRESHOLD
+                and "rain" not in final_tip.lower()
+                and "weather" not in final_tip.lower()
+            ):
+                final_tip = det_tip
+            updated_slots.append(
+                slot.model_copy(
+                    update={"narrative": final_nar, "contextual_tip": final_tip}
+                )
+            )
+
+        updated_days.append(
+            day.model_copy(
+                update={"day_strategy_note": final_day_note, "slots": updated_slots}
+            )
+        )
+
+    return (
+        ValidatedItineraryPlan(
+            days=updated_days,
+            total_entry_fees_inr=itinerary.total_entry_fees_inr,
+            warnings=list(itinerary.warnings),
+        ),
+        violations,
+    )

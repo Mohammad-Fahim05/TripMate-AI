@@ -1,4 +1,6 @@
 export type Provenance = "LIVE" | "ESTIMATE" | "DEMO" | "VERIFIED" | "OSM_ESTIMATE";
+export type ProvenanceKind = "RULE_BASED_ESTIMATE" | "ASSUMPTION_ENVELOPE" | "UNKNOWN";
+export type ScoringPreset = "balanced" | "cheapest" | "fastest";
 
 export interface DestinationSummary {
   city_id: string;
@@ -46,6 +48,14 @@ export interface TripPlanCreateRequest {
   notes: string;
 }
 
+export interface CostLineItem {
+  key: string;
+  label: string;
+  amount_inr: string;
+  provenance_kind: ProvenanceKind;
+  calculation_note: string;
+}
+
 export interface BudgetBreakdown {
   transport_inr: string;
   hotel_inr: string;
@@ -54,6 +64,7 @@ export interface BudgetBreakdown {
   contingency_inr: string;
   subtotal_inr: string;
   estimated_minimum_total_inr: string;
+  line_items?: CostLineItem[];
 }
 
 export interface BudgetSummary {
@@ -139,6 +150,8 @@ export interface TransportOption {
   currency: "INR";
   schedule_provenance: Provenance;
   fare_provenance: Provenance;
+  provenance_kind?: ProvenanceKind;
+  calculation_note?: string;
   source_note: string;
   rationale?: string;
 }
@@ -153,6 +166,12 @@ export interface RankedTransportOption {
   option: TransportOption;
   score: string;
   comparison_reason: string;
+  total_score?: string;
+  cost_score?: string;
+  time_score?: string;
+  comfort_score?: string;
+  confidence_score?: string;
+  preset_scores?: Record<ScoringPreset, string>;
 }
 
 export interface ValidatedHotelPlan {
@@ -175,6 +194,8 @@ export interface ValidatedHotelPlan {
   latitude: number;
   longitude: number;
   provenance: Provenance;
+  provenance_kind?: ProvenanceKind;
+  calculation_note?: string;
   source_note: string;
   rationale: string;
 }
@@ -193,9 +214,17 @@ export interface HotelOptionSummary {
   season_multiplier?: string;
   total_hotel_inr: string;
   provenance: Provenance;
+  provenance_kind?: ProvenanceKind;
+  calculation_note?: string;
   rationale: string;
   is_selected: boolean;
   is_cheaper_alternative: boolean;
+  total_score?: string;
+  cost_score?: string;
+  time_score?: string;
+  comfort_score?: string;
+  confidence_score?: string;
+  preset_scores?: Record<ScoringPreset, string>;
 }
 
 export interface ValidatedActivitySlot {
@@ -213,13 +242,22 @@ export interface ValidatedActivitySlot {
   latitude: number;
   longitude: number;
   provenance: Provenance;
+  provenance_kind?: ProvenanceKind;
+  calculation_note?: string;
   activity_note: string;
+  narrative?: string;
+  contextual_tip?: string;
 }
 
 export interface ValidatedItineraryDay {
   day_number: number;
   trip_date: string;
   weekday: string;
+  day_strategy_note?: string;
+  temp_max_c?: number | null;
+  temp_min_c?: number | null;
+  precip_prob?: number | null;
+  holiday_name?: string | null;
   slots: ValidatedActivitySlot[];
 }
 

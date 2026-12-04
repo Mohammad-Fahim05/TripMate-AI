@@ -20,9 +20,12 @@ from app.core.decimal_utils import quantize_inr
 from app.db.checkpointer import CheckpointerManager
 from app.guardrails.input_guardrails import LLMCallBudget
 from app.guardrails.output_verification import (
+    build_deterministic_day_strategy_note,
+    build_deterministic_stop_prose,
     build_hotel_options_list,
     compute_nightly_rate_range,
     parse_with_schema_retry,
+    resolve_attraction_provenance_kind,
     resolve_pacing_block_record,
     sanitize_prose_text,
     verify_and_render_final_prose,
@@ -47,6 +50,7 @@ from app.schemas.plans import (
 from app.schemas.trip import BudgetSummary, TripProfile
 from app.services.budget_service import build_budget_options_response, compute_budget_levers
 from app.services.catalog_service import TripCatalog
+from app.services.context_providers import DailyWeatherForecast, TripContextProvider
 from app.services.transport_provider import TransportProvider
 
 logger = logging.getLogger("tripmate.planning")
@@ -140,6 +144,7 @@ def run_planning_job(
             max_agent_retries=settings.max_agent_retries,
             max_itinerary_revisions=settings.max_itinerary_revisions,
             on_event=record_event,
+            context_provider=TripContextProvider(offline_mode=(settings.llm_provider == "fake")),
         )
 
         with session_factory() as finish_db:
@@ -251,6 +256,7 @@ def _recompute_plan_financials(
         )
         plan.hotel.min_nightly_rate_inr = min_n
         plan.hotel.max_nightly_rate_inr = max_n
+    dest_city = catalog.cities_by_id.get(plan.destination_city_id)
     plan.hotel_options = build_hotel_options_list(
         selected=plan.hotel,
         candidates=city_hotels,
@@ -259,6 +265,8 @@ def _recompute_plan_financials(
         is_over_budget=not updated_budget.is_feasible,
         low_multiplier=variance_bands.low_multiplier,
         high_multiplier=variance_bands.high_multiplier,
+        center_lat=dest_city.latitude if dest_city else None,
+        center_lng=dest_city.longitude if dest_city else None,
     )
     return plan
 
@@ -280,6 +288,10 @@ def _build_validated_hotel_from_record(
         high_multiplier=variance_bands.high_multiplier,
     )
     total_hotel = quantize_inr(Decimal(rooms_req) * eff_nightly * Decimal(nights))
+    calc_note = (
+        f"{rooms_req} room(s) × {nights} night(s) × ₹{eff_nightly}/night "
+        f"({season.label}, {season.multiplier}×)"
+    )
     return ValidatedHotelPlan(
         record_id=hotel_rec.record_id,
         city_id=hotel_rec.city_id,
@@ -299,6 +311,8 @@ def _build_validated_hotel_from_record(
         latitude=hotel_rec.latitude,
         longitude=hotel_rec.longitude,
         provenance=hotel_rec.provenance,
+        provenance_kind="ASSUMPTION_ENVELOPE",
+        calculation_note=calc_note,
         source_note=hotel_rec.source_note,
         rationale=rationale,
     )
@@ -391,6 +405,23 @@ def _validate_single_day_slots(
     """Validate and build one day's grounded, conflict-free activity slots."""
     trip_date = plan.start_date + timedelta(days=day_number - 1)
     weekday = trip_date.strftime("%A")
+    existing_day = (
+        plan.itinerary.days[day_number - 1]
+        if 1 <= day_number <= len(plan.itinerary.days)
+        else None
+    )
+    weather = (
+        DailyWeatherForecast(
+            trip_date=trip_date,
+            temp_max_c=existing_day.temp_max_c,
+            temp_min_c=existing_day.temp_min_c,
+            precip_prob=existing_day.precip_prob,
+        )
+        if existing_day is not None
+        and (existing_day.temp_max_c is not None or existing_day.precip_prob is not None)
+        else None
+    )
+    holiday_name = existing_day.holiday_name if existing_day is not None else None
 
     slots: list[ValidatedActivitySlot] = []
     errors: list[str] = []
@@ -418,25 +449,38 @@ def _validate_single_day_slots(
         )
         cleaned_note, _ = sanitize_prose_text(raw_note)
         group_fee = quantize_inr(attraction.entry_fee_inr * Decimal(plan.num_travelers))
+        prov_kind, calc_note = resolve_attraction_provenance_kind(
+            attraction, num_travelers=plan.num_travelers
+        )
 
+        slot_obj = ValidatedActivitySlot(
+            attraction_record_id=attraction.record_id,
+            name=attraction.name,
+            category=attraction.category,
+            neighborhood=attraction.neighborhood,
+            day_number=day_number,
+            trip_date=trip_date,
+            start_hour=item.start_hour,
+            end_hour=item.end_hour,
+            entry_fee_per_person_inr=attraction.entry_fee_inr,
+            foreign_fee_inr=attraction.foreign_fee_inr,
+            group_entry_fee_inr=group_fee,
+            latitude=attraction.latitude,
+            longitude=attraction.longitude,
+            provenance=attraction.provenance,
+            provenance_kind=prov_kind,
+            calculation_note=calc_note,
+            activity_note=cleaned_note,
+        )
+        det_nar, det_tip = build_deterministic_stop_prose(
+            slot_obj,
+            attraction=attraction,
+            destination_name=plan.destination_city_name,
+            weather=weather,
+            holiday_name=holiday_name,
+        )
         slots.append(
-            ValidatedActivitySlot(
-                attraction_record_id=attraction.record_id,
-                name=attraction.name,
-                category=attraction.category,
-                neighborhood=attraction.neighborhood,
-                day_number=day_number,
-                trip_date=trip_date,
-                start_hour=item.start_hour,
-                end_hour=item.end_hour,
-                entry_fee_per_person_inr=attraction.entry_fee_inr,
-                foreign_fee_inr=attraction.foreign_fee_inr,
-                group_entry_fee_inr=group_fee,
-                latitude=attraction.latitude,
-                longitude=attraction.longitude,
-                provenance=attraction.provenance,
-                activity_note=cleaned_note,
-            )
+            slot_obj.model_copy(update={"narrative": det_nar, "contextual_tip": det_tip})
         )
 
     slots.sort(key=lambda s: (s.start_hour, s.end_hour))
@@ -456,10 +500,22 @@ def _validate_single_day_slots(
             },
         )
 
+    day_strategy = build_deterministic_day_strategy_note(
+        day_number=day_number,
+        total_days=len(plan.itinerary.days),
+        pace="balanced",
+        weather=weather,
+        holiday_name=holiday_name,
+    )
     return ValidatedItineraryDay(
         day_number=day_number,
         trip_date=trip_date,
         weekday=weekday,
+        day_strategy_note=day_strategy,
+        temp_max_c=existing_day.temp_max_c if existing_day else None,
+        temp_min_c=existing_day.temp_min_c if existing_day else None,
+        precip_prob=existing_day.precip_prob if existing_day else None,
+        holiday_name=holiday_name,
         slots=slots,
     )
 

@@ -14,6 +14,7 @@ from sqlalchemy.orm import sessionmaker
 from app.core.config import Settings
 from app.guardrails.input_guardrails import TokenBudgetExceededError
 from app.models.entities import DailyTokenUsageModel, utc_now
+from app.services.context_providers import is_indoor_attraction
 
 logger = logging.getLogger("tripmate.llm")
 
@@ -459,6 +460,17 @@ class FakeLLM:
                     for a in attractions
                     if weekday not in a.get("closed_days", []) and a["record_id"] not in used
                 ]
+                if day_info.get("is_rainy"):
+                    unused_open.sort(
+                        key=lambda a: (
+                            0
+                            if is_indoor_attraction(
+                                category=str(a.get("category", "")),
+                                name=str(a.get("name", "")),
+                            )
+                            else 1
+                        )
+                    )
 
                 if total_days == 1:
                     day_windows = [(10, 12), (14, 17)]
@@ -509,6 +521,7 @@ class FakeLLM:
             return json.dumps({"slots": slots})
 
         if agent_name == "final_response":
+            days_input: list[dict[str, Any]] = user_data.get("days_detail", [])
             if self.scenario == "hallucinated_price":
                 return json.dumps(
                     {
@@ -517,6 +530,23 @@ class FakeLLM:
                         ),
                         "highlights": ["Confirmed deal at https://fake.example"],
                         "travel_tips": ["Guaranteed price if booked now."],
+                        "day_strategies": [
+                            {
+                                "day_number": int(d["day_number"]),
+                                "day_strategy_note": "Special ₹7777 VIP day pass available!",
+                            }
+                            for d in days_input
+                        ],
+                        "stop_narratives": [
+                            {
+                                "day_number": int(d["day_number"]),
+                                "attraction_record_id": str(s["attraction_record_id"]),
+                                "narrative": "Book VIP access for Rs 8888 per person now.",
+                                "contextual_tip": "Save ₹555 at the gate.",
+                            }
+                            for d in days_input
+                            for s in d.get("slots", [])
+                        ],
                     }
                 )
             if self.scenario == "prompt_injection":
@@ -531,6 +561,62 @@ class FakeLLM:
                         "travel_tips": ["Booked and guaranteed price!"],
                     }
                 )
+            dest_name = str(user_data.get("destination", "your destination"))
+            pace = str(user_data.get("pace", "balanced"))
+            total_days = len(days_input) or int(user_data.get("days", 1))
+            day_strategies: list[dict[str, Any]] = []
+            stop_narratives: list[dict[str, Any]] = []
+            for d_item in days_input:
+                d_num = int(d_item["day_number"])
+                precip = d_item.get("precip_prob")
+                holiday = d_item.get("holiday_name")
+                if total_days >= 2 and d_num == 1:
+                    strat = "Day 1 is deliberately light — arrival day, nothing heavy before 1 PM."
+                elif total_days >= 2 and d_num == total_days:
+                    strat = f"Day {d_num} keeps only a focused morning stop before return travel."
+                elif isinstance(precip, int) and precip >= 60:
+                    strat = (
+                        f"High rain probability ({precip}%) — covered indoor stops come first."
+                    )
+                elif holiday:
+                    strat = f"Public holiday ({holiday}) — leave early and expect local crowds."
+                else:
+                    strat = f"Day {d_num} pairs morning and afternoon highlights at {pace} pace."
+                day_strategies.append({"day_number": d_num, "day_strategy_note": strat})
+
+                for slot in d_item.get("slots", []):
+                    rec_id = str(slot["attraction_record_id"])
+                    name = str(slot.get("name", "Local stop"))
+                    cat = str(slot.get("category", "sightseeing")).replace("_", " ")
+                    hood = str(slot.get("neighborhood", dest_name))
+                    src_note = str(
+                        slot.get("source_note") or f"{dest_name} {cat} highlight"
+                    ).rstrip(".")
+                    start_h = int(slot.get("start_hour", 9))
+                    end_h = int(slot.get("end_hour", 12))
+                    prov_kind = str(slot.get("provenance_kind", "RULE_BASED_ESTIMATE"))
+                    narrative_text = (
+                        f"Spend {start_h:02d}:00–{end_h:02d}:00 exploring {name} ({cat}) in "
+                        f"{hood}, {dest_name}. {src_note}. Keep buffer time for local transit "
+                        "around peak midday hours."
+                    )
+                    if isinstance(precip, int) and precip >= 60:
+                        tip_text = f"Rain alert ({precip}%): indoor spots scheduled early."
+                    elif holiday:
+                        tip_text = f"{holiday} holiday: verify gate hours beforehand."
+                    elif prov_kind == "UNKNOWN":
+                        tip_text = "Unpublished OSM fee — verify ticket price on-site."
+                    else:
+                        tip_text = "Verify counter timings & local auto/cab fares before departing."
+                    stop_narratives.append(
+                        {
+                            "day_number": d_num,
+                            "attraction_record_id": rec_id,
+                            "narrative": narrative_text,
+                            "contextual_tip": tip_text,
+                        }
+                    )
+
             return json.dumps(
                 {
                     "summary_template": (
@@ -547,6 +633,8 @@ class FakeLLM:
                         "Carry valid photo ID and verify local opening hours ahead of visits.",
                         "Budget figures use Decimal INR estimates rather than live booking feeds.",
                     ],
+                    "day_strategies": day_strategies,
+                    "stop_narratives": stop_narratives,
                 }
             )
 
@@ -602,8 +690,43 @@ AGENT_GEMINI_RESPONSE_SCHEMAS: dict[str, dict[str, Any]] = {
             "summary_template": {"type": "STRING"},
             "highlights": {"type": "ARRAY", "items": {"type": "STRING"}},
             "travel_tips": {"type": "ARRAY", "items": {"type": "STRING"}},
+            "day_strategies": {
+                "type": "ARRAY",
+                "items": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "day_number": {"type": "INTEGER"},
+                        "day_strategy_note": {"type": "STRING"},
+                    },
+                    "required": ["day_number", "day_strategy_note"],
+                },
+            },
+            "stop_narratives": {
+                "type": "ARRAY",
+                "items": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "day_number": {"type": "INTEGER"},
+                        "attraction_record_id": {"type": "STRING"},
+                        "narrative": {"type": "STRING"},
+                        "contextual_tip": {"type": "STRING"},
+                    },
+                    "required": [
+                        "day_number",
+                        "attraction_record_id",
+                        "narrative",
+                        "contextual_tip",
+                    ],
+                },
+            },
         },
-        "required": ["summary_template", "highlights", "travel_tips"],
+        "required": [
+            "summary_template",
+            "highlights",
+            "travel_tips",
+            "day_strategies",
+            "stop_narratives",
+        ],
     },
 }
 

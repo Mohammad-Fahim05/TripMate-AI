@@ -16,7 +16,9 @@ from app.schemas.plans import (
 from app.schemas.trip import (
     BudgetBreakdown,
     BudgetSummary,
+    CostLineItem,
     FeasibilityStatus,
+    ProvenanceKind,
     StayTier,
     TripProfile,
 )
@@ -72,6 +74,10 @@ def build_budget_summary(
     transport_mode_assumed: str,
     catalog: TripCatalog,
     insufficient_mode: str = "preliminary",
+    transport_provenance_kind: ProvenanceKind | None = None,
+    transport_calc_note: str | None = None,
+    hotel_calc_note: str | None = None,
+    has_unknown_entry_fee: bool = False,
 ) -> BudgetSummary:
     """Compute itemized Decimal BudgetSummary + honest low/high variance bands."""
     assumptions = catalog.cost_assumptions
@@ -135,6 +141,77 @@ def build_budget_summary(
     else:
         feasibility_status = "feasible"
 
+    resolved_transport_kind: ProvenanceKind = transport_provenance_kind or (
+        "RULE_BASED_ESTIMATE"
+        if transport_mode_assumed.startswith("train:")
+        else "ASSUMPTION_ENVELOPE"
+    )
+    season = resolve_travel_season(profile.start_date, profile.destination_city_id)
+    resolved_transport_note = transport_calc_note or (
+        f"Round-trip {transport_mode_assumed.split(':', 1)[0]} rate estimate "
+        f"for {profile.num_travelers} traveler(s)."
+    )
+    resolved_hotel_note = hotel_calc_note or (
+        f"{rooms_required} room(s) × {profile.nights} night(s) × "
+        f"{profile.stay_tier}-tier assumption ({season.label}, {season.multiplier}×)"
+    )
+    line_items = [
+        CostLineItem(
+            key="transport",
+            label="Intercity Transport",
+            amount_inr=transport_inr,
+            provenance_kind=resolved_transport_kind,
+            calculation_note=resolved_transport_note,
+        ),
+        CostLineItem(
+            key="hotel",
+            label="Accommodation",
+            amount_inr=hotel_inr,
+            provenance_kind="ASSUMPTION_ENVELOPE",
+            calculation_note=resolved_hotel_note,
+        ),
+        CostLineItem(
+            key="food",
+            label="Meals & Dining",
+            amount_inr=food_inr,
+            provenance_kind="ASSUMPTION_ENVELOPE",
+            calculation_note=(
+                f"{profile.num_travelers} traveler(s) × ₹{city_tier.food_per_day_inr}/day "
+                f"× {profile.days} day(s)"
+            ),
+        ),
+        CostLineItem(
+            key="local_transit",
+            label="Local Sightseeing Transit",
+            amount_inr=local_transit_inr,
+            provenance_kind="ASSUMPTION_ENVELOPE",
+            calculation_note=(
+                f"{profile.num_travelers} traveler(s) × "
+                f"₹{city_tier.local_transit_per_day_inr}/day × {profile.days} day(s)"
+            ),
+        ),
+        CostLineItem(
+            key="entry_fees",
+            label="Attraction Entry Fees",
+            amount_inr=entry_fees_inr,
+            provenance_kind="UNKNOWN" if has_unknown_entry_fee else "RULE_BASED_ESTIMATE",
+            calculation_note=(
+                "Includes OpenStreetMap attractions with unpublished gate fees; confirm locally."
+                if has_unknown_entry_fee
+                else f"Validated attraction tariff totals for {profile.num_travelers} traveler(s)."
+            ),
+        ),
+        CostLineItem(
+            key="contingency",
+            label="Contingency Buffer",
+            amount_inr=contingency_inr,
+            provenance_kind="ASSUMPTION_ENVELOPE",
+            calculation_note=(
+                f"{assumptions.contingency_percent}% buffer on ₹{subtotal_inr} subtotal."
+            ),
+        ),
+    ]
+
     breakdown = BudgetBreakdown(
         transport_inr=transport_inr,
         hotel_inr=hotel_inr,
@@ -143,6 +220,7 @@ def build_budget_summary(
         contingency_inr=contingency_inr,
         subtotal_inr=subtotal_inr,
         estimated_minimum_total_inr=estimated_total_inr,
+        line_items=line_items,
     )
 
     return BudgetSummary(

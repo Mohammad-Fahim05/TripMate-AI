@@ -13,6 +13,7 @@ from app.agents.distance_provider import DistanceProvider
 from app.core.config import Settings
 from app.core.decimal_utils import ceil_div, quantize_inr
 from app.schemas.catalog import Provenance
+from app.schemas.trip import ProvenanceKind
 from app.services.catalog_service import TripCatalog
 
 FLIGHT_MIN_DISTANCE_KM = Decimal("250")
@@ -164,6 +165,8 @@ class TransportOption(BaseModel):
     currency: Literal["INR"] = "INR"
     schedule_provenance: Provenance
     fare_provenance: Provenance
+    provenance_kind: ProvenanceKind = "ASSUMPTION_ENVELOPE"
+    calculation_note: str = ""
     source_note: str
     rationale: str = ""
 
@@ -247,6 +250,11 @@ class LocalTransportProvider:
                 max_round_trip_inr=quantize_inr(train_one_2ac * pax * Decimal("2")),
                 schedule_provenance="ESTIMATE",
                 fare_provenance="ESTIMATE",
+                provenance_kind="RULE_BASED_ESTIMATE",
+                calculation_note=(
+                    f"Rail 3AC slab (~{int(round(float(distance_km)))} km × "
+                    f"₹{tr.three_ac_per_km_inr}/km × {num_travelers} traveler(s) × 2 legs)"
+                ),
                 source_note=(
                     f"{rates.reviewed_label} · {km_display} · 3AC class rate (SL–2AC range)"
                 ),
@@ -281,6 +289,12 @@ class LocalTransportProvider:
                 max_round_trip_inr=quantize_inr(bus_one_ac * pax * Decimal("2")),
                 schedule_provenance="ESTIMATE",
                 fare_provenance="ESTIMATE",
+                provenance_kind="ASSUMPTION_ENVELOPE",
+                calculation_note=(
+                    f"Road bus envelope (~{int(round(float(distance_km)))} km × "
+                    f"₹{bs.ac_sleeper_volvo_per_km_inr}/km AC Volvo × "
+                    f"{num_travelers} traveler(s) × 2 legs)"
+                ),
                 source_note=(
                     f"{rates.reviewed_label} · {km_display} · AC Sleeper/Volvo (Non-AC–AC range)"
                 ),
@@ -319,6 +333,12 @@ class LocalTransportProvider:
                 max_round_trip_inr=quantize_inr(cab_one_suv * Decimal(vehicles) * Decimal("2")),
                 schedule_provenance="ESTIMATE",
                 fare_provenance="ESTIMATE",
+                provenance_kind="ASSUMPTION_ENVELOPE",
+                calculation_note=(
+                    f"Road cab envelope (~{int(round(float(distance_km)))} km × "
+                    f"(₹{cb.hatchback_sedan_per_km_inr}+₹{cb.toll_per_km_inr}/km toll) × "
+                    f"{veh_label} × 2 legs)"
+                ),
                 source_note=(
                     f"{rates.reviewed_label} · {km_display} · Sedan/SUV rate incl. "
                     f"₹{cb.toll_per_km_inr}/km tolls ({veh_label})"
@@ -363,6 +383,11 @@ class LocalTransportProvider:
                     max_round_trip_inr=fl_max_rt,
                     schedule_provenance="ESTIMATE",
                     fare_provenance="ESTIMATE",
+                    provenance_kind="ASSUMPTION_ENVELOPE",
+                    calculation_note=(
+                        f"Domestic airfare envelope ({band_name}) × "
+                        f"{num_travelers} traveler(s) round-trip"
+                    ),
                     source_note=(
                         f"{rates.reviewed_label} · {km_display} · {band_name} fare band "
                         "incl. ~2h flight + airport buffer"
