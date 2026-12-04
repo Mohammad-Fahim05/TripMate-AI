@@ -1,7 +1,6 @@
 """Offline JSON catalog loader and validator (zero network calls)."""
 
 import json
-import math
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -9,6 +8,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
+from app.agents.distance_provider import haversine_km
 from app.schemas.catalog import (
     AttractionRecord,
     CityRecord,
@@ -58,13 +58,13 @@ class TripCatalog:
             return None
 
         # Great-circle Haversine distance * 1.3 road detour fallback for dynamic city pairs
-        lat1, lon1 = math.radians(origin_city.latitude), math.radians(origin_city.longitude)
-        lat2, lon2 = math.radians(dest_city.latitude), math.radians(dest_city.longitude)
-        dlat = lat2 - lat1
-        dlon = lon2 - lon1
-        a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
-        c = 2 * math.asin(min(1.0, math.sqrt(a)))
-        road_km = max(Decimal("20.0"), Decimal(str(round(6371.0 * c * 1.3, 1))))
+        raw_km = haversine_km(
+            origin_city.latitude,
+            origin_city.longitude,
+            dest_city.latitude,
+            dest_city.longitude,
+        )
+        road_km = max(Decimal("20.0"), Decimal(str(round(raw_km * 1.3, 1))))
         duration_min = max(45, int(round((float(road_km) / 50.0) * 60)))
         return RouteRecord(
             route_id=f"dyn_route_{origin_city_id}_{destination_city_id}",

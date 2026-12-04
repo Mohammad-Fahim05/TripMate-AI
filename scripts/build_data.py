@@ -1768,61 +1768,6 @@ class NominatimClient:
                 http.close()
 
 
-def fetch_overpass_pois(
-    city_id: str, lat: float, lon: float, client: httpx.Client | None = None
-) -> dict[str, list[dict[str, Any]]]:
-    """Query Overpass API for accommodations and attractions near a city center."""
-    query = f"""
-    [out:json][timeout:20];
-    (
-      node["tourism"~"hotel|guest_house|hostel"](around:12000,{lat},{lon});
-      node["tourism"~"attraction|museum|viewpoint"](around:15000,{lat},{lon});
-      node["historic"~"monument|fort|palace"](around:15000,{lat},{lon});
-    );
-    out body 40;
-    """
-    own_client = client is None
-    http = client or httpx.Client(timeout=25.0, headers={"User-Agent": USER_AGENT})
-    try:
-        resp = http.post("https://overpass-api.de/api/interpreter", data={"data": query})
-        resp.raise_for_status()
-        elements = resp.json().get("elements", [])
-        stays: list[dict[str, Any]] = []
-        attractions: list[dict[str, Any]] = []
-        for elem in elements:
-            tags = elem.get("tags", {})
-            name = tags.get("name")
-            if not name:
-                continue
-            tourism = tags.get("tourism", "")
-            if tourism in {"hotel", "guest_house", "hostel"}:
-                stays.append(
-                    {
-                        "city_id": city_id,
-                        "name": name,
-                        "category": tourism,
-                        "latitude": float(elem["lat"]),
-                        "longitude": float(elem["lon"]),
-                    }
-                )
-            else:
-                attractions.append(
-                    {
-                        "city_id": city_id,
-                        "name": name,
-                        "category": tourism or tags.get("historic", "landmark"),
-                        "latitude": float(elem["lat"]),
-                        "longitude": float(elem["lon"]),
-                    }
-                )
-        return {"stays": stays, "attractions": attractions}
-    except Exception:
-        return {"stays": [], "attractions": []}
-    finally:
-        if own_client:
-            http.close()
-
-
 def fetch_osrm_route(
     lat1: float,
     lon1: float,
