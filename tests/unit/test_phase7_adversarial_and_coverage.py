@@ -10,7 +10,7 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 
 from alembic import command
-from app.agents.llm_provider import FakeLLM, OpenAICompatibleJSONClient, build_llm_client
+from app.agents.llm_provider import FakeLLM, GeminiJSONClient, build_llm_client
 from app.core.config import Settings
 from app.core.decimal_utils import ceil_div, quantize_inr, to_decimal
 from app.db.checkpointer import CheckpointerManager
@@ -399,11 +399,7 @@ def test_llm_client_factory_and_provider_error_guards() -> None:
     fake = build_llm_client(Settings(llm_provider="fake"))
     assert isinstance(fake, FakeLLM)
 
-    groq_missing = build_llm_client(Settings(llm_provider="groq", llm_api_key=""))
-    assert isinstance(groq_missing, OpenAICompatibleJSONClient)
-    with pytest.raises(RuntimeError, match="LLM_API_KEY is required"):
-        groq_missing.generate_json(agent_name="transport", system_prompt="sys", user_data={})
-
     gemini_missing = build_llm_client(Settings(llm_provider="gemini", llm_api_key=""))
+    assert isinstance(gemini_missing, GeminiJSONClient)
     with pytest.raises(RuntimeError, match="LLM_API_KEY is required"):
         gemini_missing.generate_json(agent_name="transport", system_prompt="sys", user_data={})

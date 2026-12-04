@@ -15,6 +15,6 @@ class HealthResponse(BaseModel):
     environment: Literal["development", "staging", "production"]
     data_mode: Literal["offline_json"]
     default_currency: Literal["INR"]
-    llm_provider: Literal["fake", "gemini", "groq", "ollama"]
+    llm_provider: Literal["fake", "gemini"]
     request_id: str | None = Field(default=None)
     timestamp_utc: datetime

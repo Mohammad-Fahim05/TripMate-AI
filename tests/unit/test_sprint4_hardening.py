@@ -18,8 +18,8 @@ from scripts.validate_data import main as validate_data_main
 from app.agents.graph import execute_trip_planning_graph
 from app.agents.llm_provider import (
     FakeLLM,
+    GeminiJSONClient,
     JobTokenBudget,
-    OpenAICompatibleJSONClient,
     build_llm_client,
 )
 from app.core.config import Settings
@@ -112,11 +112,10 @@ def test_real_llm_client_timeout_and_usage_tracking() -> None:
     def timeout_handler(_request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("upstream slow")
 
-    timeout_client = OpenAICompatibleJSONClient(
-        provider="groq",
-        model="llama-3.1-8b-instant",
+    timeout_client = GeminiJSONClient(
+        provider="gemini",
+        model="gemini-3.5-flash-lite",
         api_key="test-key",
-        ollama_base_url="http://localhost:11434",
         timeout_seconds=1.5,
         http_client=httpx.Client(transport=httpx.MockTransport(timeout_handler)),
     )
@@ -124,39 +123,6 @@ def test_real_llm_client_timeout_and_usage_tracking() -> None:
         timeout_client.generate_json(
             agent_name="transport", system_prompt="sys", user_data={"x": 1}
         )
-
-    def groq_ok_handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            json={
-                "choices": [
-                    {
-                        "message": {
-                            "content": '{"selected_record_id":"trn_del_jai","rationale":"Fast"}'
-                        }
-                    }
-                ],
-                "usage": {"prompt_tokens": 120, "completion_tokens": 30},
-            },
-        )
-
-    groq_client = OpenAICompatibleJSONClient(
-        provider="groq",
-        model="llama-3.1-8b-instant",
-        api_key="test-key",
-        ollama_base_url="http://localhost:11434",
-        timeout_seconds=5.0,
-        max_tokens_per_job=500,
-        http_client=httpx.Client(transport=httpx.MockTransport(groq_ok_handler)),
-    )
-    raw = groq_client.generate_json(
-        agent_name="transport", system_prompt="sys", user_data={"x": 1}
-    )
-    assert json.loads(raw)["selected_record_id"] == "trn_del_jai"
-    usage = groq_client.get_token_usage()
-    assert usage["prompt_tokens"] == 120
-    assert usage["completion_tokens"] == 30
-    assert usage["total_tokens"] == 150
 
     seen_urls: list[str] = []
     seen_headers: list[httpx.Headers] = []
@@ -176,11 +142,10 @@ def test_real_llm_client_timeout_and_usage_tracking() -> None:
             },
         )
 
-    gemini_client = OpenAICompatibleJSONClient(
+    gemini_client = GeminiJSONClient(
         provider="gemini",
         model="",
         api_key="test-key",
-        ollama_base_url="http://localhost:11434",
         timeout_seconds=5.0,
         max_tokens_per_job=500,
         http_client=httpx.Client(transport=httpx.MockTransport(gemini_ok_handler)),
@@ -189,6 +154,10 @@ def test_real_llm_client_timeout_and_usage_tracking() -> None:
         agent_name="transport", system_prompt="sys", user_data={"x": 1}
     )
     assert json.loads(gemini_raw)["selected_record_id"] == "trn_del_jai"
+    usage = gemini_client.get_token_usage()
+    assert usage["prompt_tokens"] == 50
+    assert usage["completion_tokens"] == 15
+    assert usage["total_tokens"] == 65
     assert seen_urls and "/v1beta/models/gemini-3.5-flash-lite:generateContent" in seen_urls[0]
     assert "key=" not in seen_urls[0]
     assert seen_headers[0].get("x-goog-api-key") == "test-key"

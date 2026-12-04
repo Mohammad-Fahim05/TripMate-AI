@@ -1,4 +1,4 @@
-"""LLM provider interface, deterministic FakeLLM, and optional Gemini/Groq/Ollama adapters."""
+"""LLM provider interface, deterministic FakeLLM, and optional Gemini adapter."""
 
 import json
 import logging
@@ -604,16 +604,15 @@ AGENT_GEMINI_RESPONSE_SCHEMAS: dict[str, dict[str, Any]] = {
 }
 
 
-class OpenAICompatibleJSONClient:
-    """Lightweight REST client for Groq, Ollama, or Gemini JSON-mode endpoints."""
+class GeminiJSONClient:
+    """Lightweight REST client for Gemini JSON-mode endpoints."""
 
     def __init__(
         self,
         *,
-        provider: Literal["gemini", "groq", "ollama"],
+        provider: Literal["gemini"] = "gemini",
         model: str,
         api_key: str,
-        ollama_base_url: str,
         timeout_seconds: float = 30.0,
         max_tokens_per_job: int = 16_000,
         token_budget: JobTokenBudget | None = None,
@@ -623,7 +622,6 @@ class OpenAICompatibleJSONClient:
         self.provider = provider
         self.model = model
         self.api_key = api_key
-        self.ollama_base_url = ollama_base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
         self.token_budget = token_budget or JobTokenBudget(
             max_tokens=max_tokens_per_job,
@@ -695,7 +693,7 @@ class OpenAICompatibleJSONClient:
         user_data: dict[str, Any],
         retry_feedback: str | None = None,
     ) -> str:
-        if self.provider in {"groq", "gemini"} and not self.api_key:
+        if not self.api_key:
             raise RuntimeError(f"LLM_API_KEY is required when LLM_PROVIDER={self.provider}")
 
         user_content = json.dumps(user_data, ensure_ascii=False)
@@ -705,49 +703,6 @@ class OpenAICompatibleJSONClient:
         est_prompt = estimate_tokens(system_prompt + user_content)
         remaining = self.token_budget.ensure_available(est_prompt)
         max_completion_tokens = min(8192, remaining)
-
-        if self.provider == "ollama":
-            model = self.model or "llama3.1:8b"
-            body = self._post_json(
-                f"{self.ollama_base_url}/api/chat",
-                payload={
-                    "model": model,
-                    "format": "json",
-                    "stream": False,
-                    "options": {"num_predict": max_completion_tokens},
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_content},
-                    ],
-                },
-            )
-            content = str(body["message"]["content"])
-            p_tok = int(body.get("prompt_eval_count") or est_prompt)
-            c_tok = int(body.get("eval_count") or estimate_tokens(content))
-            self.token_budget.record(p_tok, c_tok)
-            return content
-
-        if self.provider == "groq":
-            model = self.model or "llama-3.1-8b-instant"
-            body = self._post_json(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={"Authorization": f"Bearer {self.api_key}"},
-                payload={
-                    "model": model,
-                    "max_tokens": max_completion_tokens,
-                    "response_format": {"type": "json_object"},
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_content},
-                    ],
-                },
-            )
-            content = str(body["choices"][0]["message"]["content"])
-            usage = body.get("usage", {})
-            p_tok = int(usage.get("prompt_tokens") or est_prompt)
-            c_tok = int(usage.get("completion_tokens") or estimate_tokens(content))
-            self.token_budget.record(p_tok, c_tok)
-            return content
 
         model = self.model or "gemini-3.5-flash-lite"
         generation_config: dict[str, Any] = {
@@ -791,11 +746,10 @@ def build_llm_client(
             max_tokens_per_job=settings.max_tokens_per_job,
             daily_tracker=daily_tracker,
         )
-    return OpenAICompatibleJSONClient(
-        provider=settings.llm_provider,
+    return GeminiJSONClient(
+        provider="gemini",
         model=settings.llm_model,
         api_key=settings.llm_api_key,
-        ollama_base_url=settings.ollama_base_url,
         timeout_seconds=settings.llm_request_timeout_seconds,
         max_tokens_per_job=settings.max_tokens_per_job,
         daily_tracker=daily_tracker,

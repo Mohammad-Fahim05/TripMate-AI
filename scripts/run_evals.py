@@ -193,7 +193,7 @@ def run_all_scenarios(
     scenarios_path: Path,
     report_path: Path | None = None,
     *,
-    provider: Literal["fake", "gemini", "groq", "ollama"] = "fake",
+    provider: Literal["fake", "gemini"] = "fake",
 ) -> int:
     raw = yaml.safe_load(scenarios_path.read_text(encoding="utf-8"))
     scenarios: list[dict[str, Any]] = list(raw["scenarios"])
@@ -507,21 +507,21 @@ def run_all_scenarios(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run 18-scenario TripMate AI evaluation suite")
+    parser = argparse.ArgumentParser(description="Run TripMate AI evaluation suite")
     parser.add_argument(
         "--provider",
         default="fake",
-        choices=["fake", "gemini", "groq", "ollama"],
+        choices=["fake", "gemini"],
         help="LLM provider to evaluate (defaults to fake in CI).",
     )
     parser.add_argument(
         "--mode",
         default=None,
-        choices=["fake", "gemini", "groq", "ollama"],
+        choices=["fake", "gemini"],
         help="Alias for --provider (kept for backward compatibility).",
     )
     args = parser.parse_args()
-    chosen_provider: Literal["fake", "gemini", "groq", "ollama"] = args.mode or args.provider
+    chosen_provider: Literal["fake", "gemini"] = args.mode or args.provider
     return run_all_scenarios(
         ROOT_DIR / "evals" / "scenarios.yaml",
         provider=chosen_provider,

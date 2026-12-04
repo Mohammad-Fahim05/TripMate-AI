@@ -5,7 +5,7 @@ export interface HealthResponse {
   environment: "development" | "staging" | "production";
   data_mode: "offline_json";
   default_currency: "INR";
-  llm_provider: "fake" | "gemini" | "groq" | "ollama";
+  llm_provider: "fake" | "gemini";
   request_id: string | null;
   timestamp_utc: string;
 }

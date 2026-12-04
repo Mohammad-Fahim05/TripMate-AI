@@ -11,7 +11,7 @@ TripMate AI is an India trip planner that builds realistic multi-day itineraries
 - **Per-City & Per-Tier INR Budgeting:** Computes itemized INR totals (`Decimal` math) using city- and tier-specific rates (`budget`, `midrange`, `comfort`), min/max estimate bands, and one-click `Fit My Budget` cost-saving levers.
 - **Editable Multi-Day Itineraries:** Avoids attraction closed days and overlapping hours, marks free entries as `Free`, and supports removing/editing activities or regenerating any single day.
 - **Interactive Map & Breakdown Chart:** Renders hotel and daily stops on a Leaflet map and cost shares on a Recharts chart, with session history saved automatically.
-- **Offline-First & Optional Live Providers:** Runs zero-key in `fake` mode by default, with optional `gemini`, `groq`, or `ollama` LLM providers and bounded token/timeout limits.
+- **Offline-First & Optional Live Providers:** Runs zero-key in `fake` mode by default, with optional `gemini` LLM provider and bounded token/timeout limits.
 
 ---
 
@@ -82,7 +82,7 @@ ruff check --config backend/pyproject.toml backend tests scripts
 mypy --config-file backend/pyproject.toml backend/app scripts/validate_data.py scripts/run_evals.py
 pytest -c backend/pyproject.toml --cov=app --cov-fail-under=80 --cov-report=term-missing -v
 
-# 18-scenario evaluation suite (--provider fake | gemini | groq | ollama)
+# Evaluation suite (--provider fake | gemini)
 python scripts/run_evals.py --provider fake
 
 # Frontend lint, typecheck, Vitest, build & Playwright E2E

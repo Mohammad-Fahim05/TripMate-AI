@@ -67,10 +67,9 @@ class Settings(BaseSettings):
     data_mode: Literal["offline_json"] = "offline_json"
     default_currency: Literal["INR"] = "INR"
 
-    llm_provider: Literal["fake", "gemini", "groq", "ollama"] = "fake"
+    llm_provider: Literal["fake", "gemini"] = "fake"
     llm_model: str = ""
     llm_api_key: str = ""
-    ollama_base_url: str = "http://localhost:11434"
     max_llm_calls_per_job: int = 12
     max_tokens_per_job: int = 16_000
     max_daily_tokens: int = 500_000
