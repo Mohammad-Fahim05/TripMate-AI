@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from app.agents.place_provider import PlaceProvider
 from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.guardrails.input_guardrails import InputGuardrailError, sanitize_and_validate_input
@@ -42,6 +43,14 @@ from app.services.session_service import get_current_session, get_owned_plan
 router = APIRouter(prefix="/api/v1/plans", tags=["plans"])
 
 
+def _resolve_catalog(request: Request, *city_queries: str) -> TripCatalog:
+    base_catalog: TripCatalog = request.app.state.catalog
+    place_provider: PlaceProvider | None = getattr(request.app.state, "place_provider", None)
+    if place_provider is None:
+        return base_catalog
+    return place_provider.build_catalog_for_queries(*city_queries)
+
+
 @router.get(
     "",
     response_model=list[TripPlanSummaryItem],
@@ -70,7 +79,7 @@ def create_trip_plan(
     settings: Settings = Depends(get_settings),  # noqa: B008
 ) -> TripPlanCreateResponse:
     """Validate input, evaluate Decimal budget feasibility, and enqueue 4-agent LangGraph job."""
-    catalog: TripCatalog = request.app.state.catalog
+    catalog = _resolve_catalog(request, payload.origin_city, payload.destination_city)
 
     try:
         guardrail_res = sanitize_and_validate_input(payload.notes)
@@ -188,7 +197,7 @@ def read_trip_plan(
 ) -> TripPlanDetailResponse:
     """Return a persisted TripPlanModel enforcing strict cross-session ownership."""
     plan_row = get_owned_plan(db, plan_id, current_session.id)
-    catalog: TripCatalog = request.app.state.catalog
+    catalog = _resolve_catalog(request, plan_row.origin_city_id, plan_row.destination_city_id)
     return build_plan_detail_response(db, plan_row, catalog=catalog)
 
 
@@ -205,7 +214,7 @@ def read_budget_options(
 ) -> BudgetOptionsResponse:
     """Return deterministic transport, hotel-tier, and trip-length levers."""
     plan_row = get_owned_plan(db, plan_id, current_session.id)
-    catalog: TripCatalog = request.app.state.catalog
+    catalog = _resolve_catalog(request, plan_row.origin_city_id, plan_row.destination_city_id)
     return get_plan_budget_options(plan_row=plan_row, catalog=catalog)
 
 
@@ -223,7 +232,7 @@ def post_apply_budget_lever(
 ) -> TripPlanDetailResponse:
     """Apply selected savings lever without calling any LLM and persist Decimal budget."""
     plan_row = get_owned_plan(db, plan_id, current_session.id)
-    catalog: TripCatalog = request.app.state.catalog
+    catalog = _resolve_catalog(request, plan_row.origin_city_id, plan_row.destination_city_id)
     return apply_plan_budget_lever(
         db=db,
         plan_row=plan_row,
@@ -247,7 +256,7 @@ def patch_day_activities(
 ) -> TripPlanDetailResponse:
     """Update a single day's activities, verify grounding, and recompute INR Decimal totals."""
     plan_row = get_owned_plan(db, plan_id, current_session.id)
-    catalog: TripCatalog = request.app.state.catalog
+    catalog = _resolve_catalog(request, plan_row.origin_city_id, plan_row.destination_city_id)
     return update_day_activities(
         db=db,
         plan_row=plan_row,
@@ -271,7 +280,7 @@ def patch_plan_transport(
 ) -> TripPlanDetailResponse:
     """Switch between ranked valid transport options and recompute INR Decimal totals."""
     plan_row = get_owned_plan(db, plan_id, current_session.id)
-    catalog: TripCatalog = request.app.state.catalog
+    catalog = _resolve_catalog(request, plan_row.origin_city_id, plan_row.destination_city_id)
     return switch_plan_transport(
         db=db,
         plan_row=plan_row,
@@ -294,7 +303,7 @@ def patch_plan_hotel(
 ) -> TripPlanDetailResponse:
     """Switch between grounded hotel options and recompute INR Decimal totals."""
     plan_row = get_owned_plan(db, plan_id, current_session.id)
-    catalog: TripCatalog = request.app.state.catalog
+    catalog = _resolve_catalog(request, plan_row.origin_city_id, plan_row.destination_city_id)
     return switch_plan_hotel(
         db=db,
         plan_row=plan_row,
@@ -328,7 +337,7 @@ def regenerate_single_day(
             detail={"code": exc.code, "message": str(exc)},
         ) from exc
 
-    catalog: TripCatalog = request.app.state.catalog
+    catalog = _resolve_catalog(request, plan_row.origin_city_id, plan_row.destination_city_id)
     return regenerate_day_itinerary(
         db=db,
         plan_row=plan_row,

@@ -374,10 +374,15 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       )
     ).toBeInTheDocument();
 
-    // Destination quick-select card updates planner Destination City
+    // Destination quick-select card updates planner Destination City and shows Verified Catalog badge
     const goaCard = await screen.findByRole("button", { name: "Select destination Goa" });
     fireEvent.click(goaCard);
-    expect(screen.getByLabelText<HTMLSelectElement>("Destination City").value).toBe("Goa");
+    expect(screen.getByLabelText<HTMLInputElement>("Destination City").value).toBe("Goa");
+    expect(screen.getAllByText("Verified Catalog").length).toBeGreaterThanOrEqual(1);
+
+    // Typing a non-curated Indian city shows Live Map Data · Estimate badge
+    fireEvent.change(screen.getByLabelText("Destination City"), { target: { value: "Mumbai" } });
+    expect(screen.getByText("Live Map Data · Estimate")).toBeInTheDocument();
 
     // Submitting without dates shows inline validation instead of silently defaulting
     fireEvent.click(screen.getByRole("button", { name: "Plan Trip" }));

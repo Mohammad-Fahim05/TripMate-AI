@@ -57,7 +57,13 @@ export function DestinationsSection({
                       {city.state}
                     </p>
                   </div>
-                  <ProvenanceBadge label={city.provenance} />
+                  <div className="flex flex-col items-end gap-1">
+                    {city.is_verified !== false ? (
+                      <ProvenanceBadge label="VERIFIED" />
+                    ) : (
+                      <ProvenanceBadge label={city.provenance} />
+                    )}
+                  </div>
                 </div>
 
                 <p className="mt-4 text-xs text-[#747E88]">

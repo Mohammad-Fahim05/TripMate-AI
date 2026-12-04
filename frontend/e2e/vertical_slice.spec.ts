@@ -24,11 +24,11 @@ test("Delhi to Jaipur trip, consumer UI copy, INR formatting, Technical Details 
   ).toBeVisible();
 
   // Fill required trip inputs
-  const originSelect = page.getByLabel("Origin City");
-  const destSelect = page.getByLabel("Destination City");
-  await expect(originSelect).toBeEnabled();
-  await originSelect.selectOption("Delhi");
-  await destSelect.selectOption("Jaipur");
+  const originInput = page.getByLabel("Origin City");
+  const destInput = page.getByLabel("Destination City");
+  await expect(originInput).toBeEnabled();
+  await originInput.fill("Delhi");
+  await destInput.fill("Jaipur");
 
   await page.getByLabel("Start Date").fill("2026-12-10");
   await page.getByLabel("End Date").fill("2026-12-12");

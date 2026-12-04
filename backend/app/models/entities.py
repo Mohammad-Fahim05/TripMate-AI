@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -145,4 +145,23 @@ class DailyTokenUsageModel(Base):
     total_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
+class CachedCityCatalog(Base):
+    """Persistent 30-day SQLite cache for OpenStreetMap-resolved Indian city catalogs."""
+
+    __tablename__ = "cached_city_catalog"
+
+    city_slug: Mapped[str] = mapped_column(String(120), primary_key=True)
+    city_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    state: Mapped[str] = mapped_column(String(120), nullable=False, default="India")
+    lat: Mapped[float] = mapped_column(Float, nullable=False)
+    lng: Mapped[float] = mapped_column(Float, nullable=False)
+    country_code: Mapped[str] = mapped_column(String(8), nullable=False, default="in")
+    is_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    attractions_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    hotels_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    fetched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
     )

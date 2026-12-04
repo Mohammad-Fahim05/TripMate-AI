@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-Provenance = Literal["LIVE", "ESTIMATE", "DEMO"]
+Provenance = Literal["LIVE", "ESTIMATE", "DEMO", "VERIFIED", "OSM_ESTIMATE"]
 
 # Approximate bounding box covering mainland India & island territories
 INDIA_MIN_LAT = 6.0

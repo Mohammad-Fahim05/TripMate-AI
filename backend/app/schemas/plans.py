@@ -21,6 +21,7 @@ class DestinationSummary(BaseModel):
     airport_iata: str
     best_seasons: list[str]
     provenance: Provenance
+    is_verified: bool = True
 
 
 class TripPlanCreateRequest(BaseModel):

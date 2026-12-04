@@ -6,12 +6,21 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel
 
+from app.agents.place_provider import PlaceProvider
 from app.schemas.catalog import Provenance
 from app.schemas.plans import CatalogEstimateResponse, DestinationSummary
 from app.services.budget_service import estimate_trip_precheck
 from app.services.catalog_service import TripCatalog
 
 router = APIRouter(prefix="/api/v1", tags=["destinations"])
+
+
+def _catalog_with_cities(request: Request, *city_queries: str) -> TripCatalog:
+    base_catalog: TripCatalog = request.app.state.catalog
+    place_provider: PlaceProvider | None = getattr(request.app.state, "place_provider", None)
+    if place_provider is None:
+        return base_catalog
+    return place_provider.build_catalog_for_queries(*city_queries)
 
 
 class AttractionSummary(BaseModel):
@@ -45,6 +54,7 @@ def list_destinations(request: Request) -> list[DestinationSummary]:
             airport_iata=c.airport_iata,
             best_seasons=c.best_seasons,
             provenance=c.provenance,
+            is_verified=True,
         )
         for c in catalog.cities
     ]
@@ -56,8 +66,8 @@ def list_destinations(request: Request) -> list[DestinationSummary]:
     summary="List grounded attractions for a destination city",
 )
 def list_city_attractions(city_id: str, request: Request) -> list[AttractionSummary]:
-    """Return offline catalog attractions for the given city_id."""
-    catalog: TripCatalog = request.app.state.catalog
+    """Return curated or OSM-cached attractions for the given city_id."""
+    catalog = _catalog_with_cities(request, city_id)
     city = catalog.resolve_city(city_id)
     if city is None:
         raise HTTPException(
@@ -98,7 +108,7 @@ def get_catalog_estimate(
     ] = "any",
 ) -> CatalogEstimateResponse:
     """Compute deterministic INR tier estimates and recommended tier with zero LLM calls."""
-    catalog: TripCatalog = request.app.state.catalog
+    catalog = _catalog_with_cities(request, origin_city, destination_city)
     try:
         return estimate_trip_precheck(
             origin_city_query=origin_city,

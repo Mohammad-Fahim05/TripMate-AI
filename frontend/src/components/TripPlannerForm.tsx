@@ -91,6 +91,9 @@ export function TripPlannerForm({
 
   const estimate = estimateQuery.data ?? null;
   const selectedTierEstimate = estimate?.tier_estimates.find((item) => item.tier === stayTier);
+  const curatedNames = new Set(destinations.map((c) => c.name.trim().toLowerCase()));
+  const originIsVerified = curatedNames.has(originCity.trim().toLowerCase());
+  const destIsVerified = curatedNames.has(destinationCity.trim().toLowerCase());
 
   const insufficientBudget = extractInsufficientBudget(submitError);
   const friendlySubmitError =
@@ -171,37 +174,65 @@ export function TripPlannerForm({
         </span>
       </div>
 
+      <datalist id="tripmate-verified-cities">
+        {destinations.map((city) => (
+          <option key={city.city_id} value={city.name}>
+            {city.name} ({city.state})
+          </option>
+        ))}
+      </datalist>
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <label className="block text-xs font-semibold text-[#38424D]">
-          <span className="mb-1.5 block">Origin City</span>
-          <select
+          <span className="mb-1.5 flex items-center justify-between gap-2">
+            <span>Origin City</span>
+            {originCity.trim() ? (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  originIsVerified
+                    ? "bg-emerald-500/15 text-emerald-800"
+                    : "bg-sky-500/15 text-sky-800"
+                }`}
+              >
+                {originIsVerified ? "Verified Catalog" : "Live Map Data · Estimate"}
+              </span>
+            ) : null}
+          </span>
+          <input
             aria-label="Origin City"
+            type="text"
+            list="tripmate-verified-cities"
+            placeholder="Type any Indian city (e.g., Delhi, Mumbai)"
             value={originCity}
             onChange={(e) => setOriginCity(e.target.value)}
             className={inputClass}
-          >
-            {destinations.map((city) => (
-              <option key={city.city_id} value={city.name}>
-                {city.name} ({city.state})
-              </option>
-            ))}
-          </select>
+          />
         </label>
 
         <label className="block text-xs font-semibold text-[#38424D]">
-          <span className="mb-1.5 block">Destination City</span>
-          <select
+          <span className="mb-1.5 flex items-center justify-between gap-2">
+            <span>Destination City</span>
+            {destinationCity.trim() ? (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  destIsVerified
+                    ? "bg-emerald-500/15 text-emerald-800"
+                    : "bg-sky-500/15 text-sky-800"
+                }`}
+              >
+                {destIsVerified ? "Verified Catalog" : "Live Map Data · Estimate"}
+              </span>
+            ) : null}
+          </span>
+          <input
             aria-label="Destination City"
+            type="text"
+            list="tripmate-verified-cities"
+            placeholder="Type any Indian city (e.g., Jaipur, Kochi)"
             value={destinationCity}
             onChange={(e) => onDestinationCityChange(e.target.value)}
             className={inputClass}
-          >
-            {destinations.map((city) => (
-              <option key={city.city_id} value={city.name}>
-                {city.name} ({city.state})
-              </option>
-            ))}
-          </select>
+          />
         </label>
 
         <label className="block text-xs font-semibold text-[#38424D]">

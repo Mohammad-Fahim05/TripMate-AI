@@ -166,6 +166,58 @@ class LocalTransportProvider:
                     )
                 )
 
+        # 4. Dynamic Indian city-pair rail/flight baseline estimates when route is synthesized
+        if route.route_id.startswith("dyn_route_"):
+            has_train = any(opt.mode == "train" for opt in options)
+            if not has_train:
+                one_way_train = quantize_inr(
+                    max(Decimal("450.00"), route.distance_km * Decimal("1.40"))
+                    * Decimal(num_travelers)
+                )
+                train_dur = max(60, int(round((float(route.distance_km) / 65.0) * 60)))
+                options.append(
+                    TransportOption(
+                        record_id=f"est_train_{origin_city_id}_{destination_city_id}",
+                        mode="train",
+                        label=f"Intercity Express Train (~{route.distance_km} km)",
+                        origin_city_id=origin_city_id,
+                        destination_city_id=destination_city_id,
+                        duration_minutes=train_dur,
+                        one_way_group_fare_inr=one_way_train,
+                        round_trip_group_fare_inr=quantize_inr(one_way_train * Decimal("2")),
+                        schedule_provenance="ESTIMATE",
+                        fare_provenance="ESTIMATE",
+                        source_note=(
+                            "Estimated Indian Railways 3AC/CC intercity fare based on distance"
+                        ),
+                    )
+                )
+            has_flight = any(opt.mode == "flight" for opt in options)
+            if not has_flight and route.distance_km >= Decimal("350"):
+                one_way_flight = quantize_inr(
+                    max(Decimal("3800.00"), route.distance_km * Decimal("4.20"))
+                    * Decimal(num_travelers)
+                )
+                flight_dur = max(
+                    55,
+                    min(210, int(round((float(route.distance_km) * 0.77 / 750.0) * 60 + 48))),
+                )
+                options.append(
+                    TransportOption(
+                        record_id=f"est_flight_{origin_city_id}_{destination_city_id}",
+                        mode="flight",
+                        label=f"Domestic Economy Flight (~{route.distance_km} km)",
+                        origin_city_id=origin_city_id,
+                        destination_city_id=destination_city_id,
+                        duration_minutes=flight_dur,
+                        one_way_group_fare_inr=one_way_flight,
+                        round_trip_group_fare_inr=quantize_inr(one_way_flight * Decimal("2")),
+                        schedule_provenance="ESTIMATE",
+                        fare_provenance="ESTIMATE",
+                        source_note="Estimated domestic economy airfare based on corridor distance",
+                    )
+                )
+
         return options
 
 

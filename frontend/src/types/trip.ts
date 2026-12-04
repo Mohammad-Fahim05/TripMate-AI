@@ -1,4 +1,4 @@
-export type Provenance = "LIVE" | "ESTIMATE" | "DEMO";
+export type Provenance = "LIVE" | "ESTIMATE" | "DEMO" | "VERIFIED" | "OSM_ESTIMATE";
 
 export interface DestinationSummary {
   city_id: string;
@@ -8,6 +8,7 @@ export interface DestinationSummary {
   airport_iata: string;
   best_seasons: string[];
   provenance: Provenance;
+  is_verified?: boolean;
 }
 
 export interface AttractionSummary {
