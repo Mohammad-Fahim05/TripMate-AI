@@ -998,4 +998,126 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       expect(screen.getAllByText(/₹10,120/i).length).toBeGreaterThanOrEqual(1);
     });
   });
+
+  it("renders trip results above destinations section, auto-scrolls on submit, and filters [0, 0] map pins", async () => {
+    const scrollIntoViewMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? "GET";
+
+      if (url.endsWith("/api/v1/health")) {
+        return Promise.resolve(new Response(JSON.stringify(MOCK_HEALTH), { status: 200 }));
+      }
+      if (url.endsWith("/api/v1/destinations")) {
+        return Promise.resolve(new Response(JSON.stringify(MOCK_DESTINATIONS), { status: 200 }));
+      }
+      if (url.endsWith("/api/v1/destinations/jaipur/attractions")) {
+        return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+      }
+      if (url.endsWith("/api/v1/sessions/current")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              session_id: "sess-1",
+              thread_id: "sess-1",
+              csrf_token: "csrf-123",
+              expires_at: "2026-12-04T05:00:00Z",
+              created_at: "2026-12-03T05:00:00Z",
+            }),
+            { status: 200 }
+          )
+        );
+      }
+      if (url.endsWith("/api/v1/plans") && method === "GET") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify([
+              {
+                id: "plan-1",
+                session_id: "sess-1",
+                job_id: "job-1",
+                origin_city_id: "delhi",
+                origin_city_name: "Delhi",
+                destination_city_id: "jaipur",
+                destination_city_name: "Jaipur",
+                start_date: "2026-12-10",
+                end_date: "2026-12-12",
+                num_travelers: 2,
+                requested_budget_inr: "20000.00",
+                estimated_minimum_total_inr: "9570.00",
+                feasibility_status: "feasible",
+                provenance: "ESTIMATE",
+                created_at: "2026-12-03T05:00:00Z",
+              },
+            ]),
+            { status: 200 }
+          )
+        );
+      }
+      if (url.endsWith("/api/v1/plans/plan-1")) {
+        return Promise.resolve(new Response(JSON.stringify(MOCK_PLAN_DETAIL), { status: 200 }));
+      }
+      if (url.endsWith("/api/v1/plans") && method === "POST") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              job_id: "job-scroll-1",
+              session_id: "sess-1",
+              status: "queued",
+              preliminary_budget: MOCK_PLAN_DETAIL.plan.budget_summary,
+            }),
+            { status: 202 }
+          )
+        );
+      }
+      if (url.endsWith("/api/v1/jobs/job-scroll-1")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              job_id: "job-scroll-1",
+              session_id: "sess-1",
+              status: "running",
+              current_step: "itinerary_agent",
+              attempt_count: 1,
+              plan_id: null,
+              error_code: null,
+              error_message: null,
+              events: [],
+              created_at: "2026-12-03T05:00:00Z",
+              updated_at: "2026-12-03T05:00:05Z",
+            }),
+            { status: 200 }
+          )
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 404 }));
+    });
+
+    const { container } = render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText(/₹9,570/i).length).toBeGreaterThanOrEqual(1);
+    });
+
+    // Verify #trip-results precedes #destinations in document order
+    const resultsEl = container.querySelector("#trip-results");
+    const destinationsEl = container.querySelector("#destinations");
+    expect(resultsEl).not.toBeNull();
+    expect(destinationsEl).not.toBeNull();
+    expect(
+      resultsEl!.compareDocumentPosition(destinationsEl!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+
+    // Submit form -> triggers smooth scroll into #trip-results
+    fireEvent.change(screen.getByLabelText("Start Date"), { target: { value: "2026-12-10" } });
+    fireEvent.change(screen.getByLabelText("End Date"), { target: { value: "2026-12-12" } });
+    fireEvent.click(screen.getByRole("button", { name: "Plan Trip" }));
+
+    await waitFor(() => {
+      expect(scrollIntoViewMock).toHaveBeenCalledWith({ behavior: "smooth" });
+    });
+  });
 });

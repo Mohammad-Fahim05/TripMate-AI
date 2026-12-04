@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DestinationsSection } from "./components/DestinationsSection";
 import { Footer } from "./components/Footer";
 import { JobProgressPanel } from "./components/JobProgressPanel";
@@ -27,6 +27,7 @@ export function AppShell() {
   });
   const [historyOpen, setHistoryOpen] = useState(false);
   const [deleteSuccessMessage, setDeleteSuccessMessage] = useState<string | null>(null);
+  const resultRef = useRef<HTMLDivElement | null>(null);
 
   const destinationsQuery = useDestinations();
   const sessionPlansQuery = useSessionPlans();
@@ -56,6 +57,11 @@ export function AppShell() {
     submitMutation.mutate(payload, {
       onSuccess: (res) => {
         setActiveJobId(res.job_id);
+        requestAnimationFrame(() => {
+          if (resultRef.current && typeof resultRef.current.scrollIntoView === "function") {
+            resultRef.current.scrollIntoView({ behavior: "smooth" });
+          }
+        });
       },
     });
   }
@@ -142,31 +148,33 @@ export function AppShell() {
         </div>
       </section>
 
+      {/* Active Job Progress & Validated Plan Output immediately below planner form */}
+      <div ref={resultRef} id="trip-results" className="scroll-mt-20">
+        {jobQuery.data || jobQuery.error || planQuery.data ? (
+          <section className="mx-auto max-w-6xl space-y-6 px-4 py-12 sm:px-6">
+            {jobQuery.data || jobQuery.error ? (
+              <JobProgressPanel
+                job={jobQuery.data}
+                error={jobQuery.error}
+                onRetry={() => {
+                  if (jobQuery.error) {
+                    void jobQuery.refetch();
+                  } else {
+                    submitMutation.reset();
+                  }
+                }}
+              />
+            ) : null}
+            {planQuery.data ? <TripPlanResult detail={planQuery.data} /> : null}
+          </section>
+        ) : null}
+      </div>
+
       <DestinationsSection
         destinations={destinationsQuery.data ?? []}
         selectedDestination={destinationCity}
         onSelectDestination={handleSelectDestination}
       />
-
-      {/* Active Job Progress & Validated Plan Output */}
-      {jobQuery.data || jobQuery.error || planQuery.data ? (
-        <section id="trip-results" className="mx-auto max-w-6xl space-y-6 px-4 py-12 sm:px-6">
-          {jobQuery.data || jobQuery.error ? (
-            <JobProgressPanel
-              job={jobQuery.data}
-              error={jobQuery.error}
-              onRetry={() => {
-                if (jobQuery.error) {
-                  void jobQuery.refetch();
-                } else {
-                  submitMutation.reset();
-                }
-              }}
-            />
-          ) : null}
-          {planQuery.data ? <TripPlanResult detail={planQuery.data} /> : null}
-        </section>
-      ) : null}
 
       <Footer />
 
