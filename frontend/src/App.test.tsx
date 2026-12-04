@@ -7,6 +7,7 @@ import { ProvenanceBadge } from "./components/ProvenanceBadge";
 import { TripPlanResult } from "./components/TripPlanResult";
 import { computeJobPollingDelay } from "./hooks/useTripPlanner";
 import { buildHotelBookingUrl, buildTransportBookingUrl } from "./utils/bookingLinks";
+import { buildTripIcsContent } from "./utils/calendarExport";
 import type { HealthResponse } from "./types/health";
 import type {
   DestinationSummary,
@@ -1187,5 +1188,130 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       expect(link).toHaveAttribute("target", "_blank");
       expect(link).toHaveAttribute("rel", "noopener noreferrer");
     }
+  });
+
+  it("renders enriched day weather, Night X of Y stay badge, provenance tooltips, preset sorting, and .ics export", () => {
+    const createObjectUrlMock = vi.fn(() => "blob:mock-ics-url");
+    const revokeObjectUrlMock = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: createObjectUrlMock,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: revokeObjectUrlMock,
+    });
+
+    const enrichedDetail: TripPlanDetailResponse = {
+      ...MOCK_PLAN_DETAIL,
+      plan: {
+        ...MOCK_PLAN_DETAIL.plan,
+        ranked_transport_options: [
+          {
+            ...MOCK_PLAN_DETAIL.plan.ranked_transport_options![0],
+            total_score: "82.00",
+            cost_score: "60.00",
+            time_score: "95.00",
+            comfort_score: "78.00",
+            confidence_score: "85.00",
+            preset_scores: { balanced: "82.00", cheapest: "64.00", fastest: "90.00" },
+          },
+          {
+            ...MOCK_PLAN_DETAIL.plan.ranked_transport_options![1],
+            total_score: "71.00",
+            cost_score: "100.00",
+            time_score: "40.00",
+            comfort_score: "55.00",
+            confidence_score: "75.00",
+            preset_scores: { balanced: "71.00", cheapest: "92.00", fastest: "52.00" },
+          },
+        ],
+        hotel: {
+          ...MOCK_PLAN_DETAIL.plan.hotel,
+          provenance_kind: "ASSUMPTION_ENVELOPE",
+          calculation_note: "1 room(s) × 2 night(s) × ₹950/night",
+        },
+        itinerary: {
+          ...MOCK_PLAN_DETAIL.plan.itinerary,
+          days: [
+            {
+              ...MOCK_PLAN_DETAIL.plan.itinerary.days[0],
+              day_strategy_note:
+                "Day 1 is deliberately light — arrival day, nothing heavy before afternoon.",
+              temp_max_c: 28.4,
+              temp_min_c: 15.2,
+              precip_prob: 70,
+              holiday_name: "Heritage Day",
+              slots: [
+                {
+                  ...MOCK_PLAN_DETAIL.plan.itinerary.days[0].slots[0],
+                  provenance_kind: "RULE_BASED_ESTIMATE",
+                  calculation_note: "Catalog tariff ₹100.00/person × 2 traveler(s).",
+                  narrative:
+                    "Spend morning exploring Amer Fort in Jaipur. Hilltop Rajput palace complex. Arrive early to beat queues.",
+                  contextual_tip: "Rain likely (70%): carry compact umbrella.",
+                },
+                {
+                  ...MOCK_PLAN_DETAIL.plan.itinerary.days[0].slots[1],
+                  provenance: "OSM_ESTIMATE",
+                  provenance_kind: "UNKNOWN",
+                  calculation_note: "Unpublished OSM entry fee; confirm on-site.",
+                  narrative: "Evening stroll past Hawa Mahal in the Old City.",
+                  contextual_tip: "Verify gate timings locally.",
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+
+    const queryClient = new QueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TripPlanResult detail={enrichedDetail} />
+      </QueryClientProvider>
+    );
+
+    // Day weather badge, holiday, strategy banner, and Night 1 of 2 badge
+    expect(screen.getAllByText(/28° \/ 15°C/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("Heritage Day")).toBeInTheDocument();
+    expect(
+      screen.getByText("Day 1 is deliberately light — arrival day, nothing heavy before afternoon.")
+    ).toBeInTheDocument();
+    expect(screen.getByText("Night 1 of 2")).toBeInTheDocument();
+
+    // Provenance tooltips & narrative / contextual_tip pills
+    expect(screen.getAllByRole("button", { name: /Rule-based estimate/i }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole("button", { name: /Assumption envelope/i }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole("button", { name: /Not published/i }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/Spend morning exploring Amer Fort in Jaipur/i)).toBeInTheDocument();
+    expect(screen.getByText("Rain likely (70%): carry compact umbrella.")).toBeInTheDocument();
+
+    // Collapse & expand activity card details
+    const toggleSlotBtn = screen.getByRole("button", { name: "Toggle details for Amer Fort" });
+    expect(toggleSlotBtn).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(toggleSlotBtn);
+    expect(toggleSlotBtn).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText(/Spend morning exploring Amer Fort in Jaipur/i)).not.toBeInTheDocument();
+    fireEvent.click(toggleSlotBtn);
+    expect(screen.getByText(/Spend morning exploring Amer Fort in Jaipur/i)).toBeInTheDocument();
+
+    // Priority preset toggle re-sorts transport rows cleanly without backend call
+    expect(screen.getByText(/Cost 60 · Time 95 · Comfort 78 · Confidence 85/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cheapest" }));
+    expect(screen.getByText("Score 92")).toBeInTheDocument();
+
+    // .ics export generates valid VCALENDAR & invokes URL.createObjectURL + anchor download click
+    const icsText = buildTripIcsContent(enrichedDetail.plan);
+    expect(icsText).toContain("BEGIN:VCALENDAR");
+    expect(icsText).toContain("SUMMARY:Amer Fort (Jaipur)");
+    expect(icsText).toContain("DTSTART:20261210T090000");
+
+    const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    fireEvent.click(screen.getByRole("button", { name: /Export Calendar \(\.ics\)/i }));
+    expect(createObjectUrlMock).toHaveBeenCalledTimes(1);
+    expect(anchorClickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectUrlMock).toHaveBeenCalledWith("blob:mock-ics-url");
   });
 });

@@ -1,4 +1,63 @@
-import type { Provenance } from "../types/trip";
+import { Info } from "lucide-react";
+import { useState } from "react";
+import type { Provenance, ProvenanceKind } from "../types/trip";
+
+const KIND_LABELS: Record<ProvenanceKind, string> = {
+  RULE_BASED_ESTIMATE: "Rule-based estimate",
+  ASSUMPTION_ENVELOPE: "Assumption envelope",
+  UNKNOWN: "Not published",
+};
+
+const KIND_STYLES: Record<ProvenanceKind, string> = {
+  RULE_BASED_ESTIMATE: "border-[#EEC41E]/80 bg-[#EEC41E]/15 text-[#8A6D05]",
+  ASSUMPTION_ENVELOPE: "border-slate-300 bg-slate-100 text-[#38424D]",
+  UNKNOWN: "border-sky-300 bg-sky-50 text-sky-800",
+};
+
+const KIND_DEFAULT_NOTES: Record<ProvenanceKind, string> = {
+  RULE_BASED_ESTIMATE: "Calculated using published slab rates or curated tariff rules.",
+  ASSUMPTION_ENVELOPE: "Estimated range from seasonal/city tier bands or distance formulas.",
+  UNKNOWN: "Entry fee not published in OpenStreetMap; confirm current rate on-site.",
+};
+
+interface ProvenanceKindBadgeProps {
+  kind: ProvenanceKind;
+  calculationNote?: string;
+}
+
+export function ProvenanceKindBadge({ kind, calculationNote }: ProvenanceKindBadgeProps) {
+  const [open, setOpen] = useState(false);
+  const label = KIND_LABELS[kind];
+  const tooltipText =
+    calculationNote && calculationNote.trim().length > 0
+      ? calculationNote
+      : KIND_DEFAULT_NOTES[kind];
+
+  return (
+    <span className="group relative inline-flex items-center">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        onBlur={() => setOpen(false)}
+        aria-expanded={open}
+        aria-label={`${label}: ${tooltipText}`}
+        title={tooltipText}
+        className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none ${KIND_STYLES[kind]}`}
+      >
+        <span>{label}</span>
+        <Info className="h-2.5 w-2.5 shrink-0 opacity-80" />
+      </button>
+      <span
+        role="tooltip"
+        className={`pointer-events-none absolute right-0 bottom-full z-30 mb-1.5 w-60 rounded-xl bg-[#38424D] px-3 py-2 text-[11px] font-normal leading-snug text-white shadow-lg ${
+          open ? "block" : "hidden group-focus-within:block group-hover:block"
+        }`}
+      >
+        {tooltipText}
+      </span>
+    </span>
+  );
+}
 
 const BADGE_STYLES: Record<Provenance, string> = {
   LIVE: "border-emerald-600/30 bg-emerald-500/15 text-emerald-800",

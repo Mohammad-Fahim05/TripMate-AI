@@ -1,5 +1,17 @@
-import { Pencil, RefreshCw, Sparkles, Trash2 } from "lucide-react";
-import { useState } from "react";
+import {
+  Calendar,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  CloudRain,
+  MapPin,
+  Pencil,
+  RefreshCw,
+  Sparkles,
+  Sun,
+  Trash2,
+} from "lucide-react";
+import { useMemo, useState } from "react";
 import {
   useApplyBudgetLever,
   useCityAttractions,
@@ -11,14 +23,22 @@ import {
 import type {
   DayActivityEditItem,
   Provenance,
+  ProvenanceKind,
+  ScoringPreset,
   TransportOption,
   TripPlanDetailResponse,
   ValidatedItineraryDay,
 } from "../types/trip";
-import { formatActivityEntryFee, formatInr, formatInrRange } from "../utils/currency";
 import { buildHotelBookingUrl, buildTransportBookingUrl } from "../utils/bookingLinks";
+import { downloadTripIcs } from "../utils/calendarExport";
+import { formatActivityEntryFee, formatInr, formatInrRange } from "../utils/currency";
 import { BudgetBreakdownChart } from "./BudgetBreakdownChart";
-import { ProvenanceBadge } from "./ProvenanceBadge";
+import {
+  OptionScoreBreakdown,
+  PriorityPresetToggle,
+} from "./PriorityScoringControls";
+import { sortHotelOptionsByPreset, sortTransportOptionsByPreset } from "../utils/scoring";
+import { ProvenanceBadge, ProvenanceKindBadge } from "./ProvenanceBadge";
 import { TripMap } from "./TripMap";
 
 function formatDurationHm(minutes: number): string {
@@ -75,11 +95,27 @@ function formatUserWarning(warning: string): string {
   return warning;
 }
 
+function formatHourSlot(startHour: number, endHour: number): string {
+  const startStr = `${String(startHour).padStart(2, "0")}:00`;
+  const endStr = `${String(endHour).padStart(2, "0")}:00`;
+  return `${startStr}–${endStr}`;
+}
+
+function resolveTransportProvenanceKind(option: TransportOption): ProvenanceKind {
+  if (option.provenance_kind) {
+    return option.provenance_kind;
+  }
+  return option.mode === "train" ? "RULE_BASED_ESTIMATE" : "ASSUMPTION_ENVELOPE";
+}
+
 export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
   const { plan } = detail;
   const { budget_summary: budget, transport, hotel, itinerary } = plan;
-  const rankedOptions = plan.ranked_transport_options ?? [];
-  const hotelOptions = plan.hotel_options ?? [];
+  const rankedOptions = useMemo(
+    () => plan.ranked_transport_options ?? [],
+    [plan.ranked_transport_options]
+  );
+  const hotelOptions = useMemo(() => plan.hotel_options ?? [], [plan.hotel_options]);
   const budgetLevers = detail.budget_levers ?? [];
 
   const attractionsQuery = useCityAttractions(plan.destination_city_id);
@@ -89,9 +125,56 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
   const switchHotel = useSwitchHotel();
   const applyLever = useApplyBudgetLever();
 
+  const [priorityPreset, setPriorityPreset] = useState<ScoringPreset>("balanced");
+  const [selectedDayTab, setSelectedDayTab] = useState<number | "all">("all");
+  const [transportDetailsOpen, setTransportDetailsOpen] = useState(false);
+  const [hotelDetailsOpen, setHotelDetailsOpen] = useState(false);
+  const [collapsedActivityIds, setCollapsedActivityIds] = useState<Record<string, boolean>>({});
+  const [expandedStayDays, setExpandedStayDays] = useState<Record<number, boolean>>({});
   const [editingDay, setEditingDay] = useState<number | null>(null);
   const [draftSlots, setDraftSlots] = useState<DayActivityEditItem[]>([]);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const sortedTransportOptions = useMemo(
+    () => sortTransportOptionsByPreset(rankedOptions, priorityPreset),
+    [rankedOptions, priorityPreset]
+  );
+  const sortedHotelOptions = useMemo(
+    () => sortHotelOptionsByPreset(hotelOptions, priorityPreset),
+    [hotelOptions, priorityPreset]
+  );
+  const selectedRankedTransport = useMemo(
+    () => rankedOptions.find((item) => item.option.record_id === transport.option.record_id),
+    [rankedOptions, transport.option.record_id]
+  );
+  const selectedHotelOption = useMemo(
+    () => hotelOptions.find((item) => item.is_selected || item.record_id === hotel.record_id),
+    [hotelOptions, hotel.record_id]
+  );
+
+  const nightlyStayGroupInr =
+    (Number(hotel.nightly_rate_inr) || 0) * Math.max(1, hotel.rooms_required);
+  const visibleDays =
+    selectedDayTab === "all"
+      ? itinerary.days
+      : itinerary.days.filter((day) => day.day_number === selectedDayTab);
+
+  function computeDaySubtotalInr(day: ValidatedItineraryDay): number {
+    const slotSum = day.slots.reduce(
+      (acc, slot) => acc + (Number(slot.group_entry_fee_inr) || 0),
+      0
+    );
+    const stayContribution = day.day_number <= hotel.nights ? nightlyStayGroupInr : 0;
+    return slotSum + stayContribution;
+  }
+
+  function toggleActivityDetails(key: string) {
+    setCollapsedActivityIds((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
+
+  function toggleStayDetails(dayNum: number) {
+    setExpandedStayDays((prev) => ({ ...prev, [dayNum]: !prev[dayNum] }));
+  }
 
   function startEditingDay(day: ValidatedItineraryDay) {
     setActionError(null);
@@ -219,14 +302,33 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
         ) : null}
       </div>
 
+      {(rankedOptions.length > 0 || hotelOptions.length > 0) ? (
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-100 bg-white px-5 py-3 shadow-traveland-card">
+          <div>
+            <p className="text-xs font-bold text-[#38424D]">Priority Scoring Preset</p>
+            <p className="text-[11px] text-[#747E88]">
+              Re-rank transport and hotel candidates instantaneously by cost, time, comfort, and
+              data confidence.
+            </p>
+          </div>
+          <PriorityPresetToggle preset={priorityPreset} onChange={setPriorityPreset} />
+        </div>
+      ) : null}
+
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <div className="print-break-inside-avoid min-w-0 rounded-2xl border border-slate-100 bg-white p-5 shadow-traveland-card sm:p-6">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-bold text-[#38424D]">Transport Selection</h3>
-            <ProvenanceBadge
-              label={selectedTransportBadge.label}
-              detail={selectedTransportBadge.detail}
-            />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <ProvenanceKindBadge
+                kind={resolveTransportProvenanceKind(transport.option)}
+                calculationNote={transport.option.calculation_note}
+              />
+              <ProvenanceBadge
+                label={selectedTransportBadge.label}
+                detail={selectedTransportBadge.detail}
+              />
+            </div>
           </div>
           <p className="mt-2 text-sm font-semibold text-[#8A6D05]">{transport.option.label}</p>
           <p className="mt-1 text-xs text-[#747E88]">{transport.rationale}</p>
@@ -242,22 +344,52 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                 {formatInr(transport.option.round_trip_group_fare_inr)})
               </span>
             </p>
-            <a
-              href={buildTransportBookingUrl({
-                mode: transport.option.mode,
-                originCity: plan.origin_city_name,
-                destinationCity: plan.destination_city_name,
-                startDate: plan.start_date,
-              })}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="no-print inline-flex items-center rounded-full border border-[#38424D]/25 bg-[#F9FAFB] px-3 py-1 text-[11px] font-semibold text-[#38424D] transition hover:border-[#EEC41E] hover:bg-[#EEC41E]/20 focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
-            >
-              Check live price →
-            </a>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                aria-expanded={transportDetailsOpen}
+                onClick={() => setTransportDetailsOpen((prev) => !prev)}
+                className="no-print inline-flex items-center gap-1 rounded-full border border-[#DBDBDB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#38424D] transition hover:border-[#EEC41E] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
+              >
+                {transportDetailsOpen ? (
+                  <>
+                    Hide details <ChevronUp className="h-3 w-3" />
+                  </>
+                ) : (
+                  <>
+                    Details <ChevronDown className="h-3 w-3" />
+                  </>
+                )}
+              </button>
+              <a
+                href={buildTransportBookingUrl({
+                  mode: transport.option.mode,
+                  originCity: plan.origin_city_name,
+                  destinationCity: plan.destination_city_name,
+                  startDate: plan.start_date,
+                })}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="no-print inline-flex items-center rounded-full border border-[#38424D]/25 bg-[#F9FAFB] px-3 py-1 text-[11px] font-semibold text-[#38424D] transition hover:border-[#EEC41E] hover:bg-[#EEC41E]/20 focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
+              >
+                Check live price →
+              </a>
+            </div>
           </div>
 
-          {rankedOptions.length > 0 ? (
+          {transportDetailsOpen ? (
+            <div className="mt-3 rounded-xl border border-slate-100 bg-[#F9FAFB] px-3.5 py-2.5 text-xs text-[#38424D]">
+              {transport.option.calculation_note ? (
+                <p className="font-medium">{transport.option.calculation_note}</p>
+              ) : null}
+              <p className="mt-1 text-[11px] text-[#747E88]">{transport.option.source_note}</p>
+              {selectedRankedTransport ? (
+                <OptionScoreBreakdown item={selectedRankedTransport} preset={priorityPreset} />
+              ) : null}
+            </div>
+          ) : null}
+
+          {sortedTransportOptions.length > 0 ? (
             <div className="mt-4 overflow-x-auto rounded-xl border border-slate-100">
               <table className="w-full text-left text-xs">
                 <thead className="bg-[#F9FAFB] text-[11px] font-semibold text-[#38424D] uppercase">
@@ -270,7 +402,7 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {rankedOptions.map((item) => {
+                  {sortedTransportOptions.map((item, idx) => {
                     const isSelected = item.option.record_id === transport.option.record_id;
                     const rowBadge = resolveTransportBadge(item.option);
                     return (
@@ -280,12 +412,13 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                       >
                         <td className="px-3 py-2 align-top">
                           <span className="font-semibold text-[#38424D] uppercase">
-                            #{item.rank} {item.option.mode}
+                            #{idx + 1} {item.option.mode}
                           </span>
                           <p className="text-[11px] text-[#747E88]">{item.option.label}</p>
                           <p className="mt-0.5 text-[10px] text-[#747E88]">
                             {item.comparison_reason}
                           </p>
+                          <OptionScoreBreakdown item={item} preset={priorityPreset} />
                         </td>
                         <td className="px-3 py-2 align-top whitespace-nowrap font-mono text-[#38424D]">
                           {formatDurationHm(item.option.duration_minutes)}
@@ -297,6 +430,12 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                               item.option.min_round_trip_inr,
                               item.option.max_round_trip_inr
                             )}
+                          </div>
+                          <div className="mt-1 font-sans">
+                            <ProvenanceKindBadge
+                              kind={resolveTransportProvenanceKind(item.option)}
+                              calculationNote={item.option.calculation_note}
+                            />
                           </div>
                           <a
                             href={buildTransportBookingUrl({
@@ -342,12 +481,16 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
         <div className="print-break-inside-avoid min-w-0 rounded-2xl border border-slate-100 bg-white p-5 shadow-traveland-card sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-bold text-[#38424D]">Hotel Selection</h3>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               {hotel.season_label ? (
                 <span className="rounded-full bg-[#EEC41E]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#8A6D05]">
                   {hotel.season_label}
                 </span>
               ) : null}
+              <ProvenanceKindBadge
+                kind={hotel.provenance_kind ?? "ASSUMPTION_ENVELOPE"}
+                calculationNote={hotel.calculation_note}
+              />
               <ProvenanceBadge label={hotel.provenance} />
             </div>
           </div>
@@ -371,23 +514,53 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                 {formatInr(hotel.total_hotel_inr)})
               </span>
             </p>
-            <a
-              href={buildHotelBookingUrl({
-                hotelName: hotel.name,
-                city: plan.destination_city_name,
-                startDate: plan.start_date,
-                endDate: plan.end_date,
-                travelers: plan.num_travelers,
-              })}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="no-print inline-flex items-center rounded-full border border-[#38424D]/25 bg-[#F9FAFB] px-3 py-1 text-[11px] font-semibold text-[#38424D] transition hover:border-[#EEC41E] hover:bg-[#EEC41E]/20 focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
-            >
-              Check live price →
-            </a>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                aria-expanded={hotelDetailsOpen}
+                onClick={() => setHotelDetailsOpen((prev) => !prev)}
+                className="no-print inline-flex items-center gap-1 rounded-full border border-[#DBDBDB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#38424D] transition hover:border-[#EEC41E] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
+              >
+                {hotelDetailsOpen ? (
+                  <>
+                    Hide details <ChevronUp className="h-3 w-3" />
+                  </>
+                ) : (
+                  <>
+                    Details <ChevronDown className="h-3 w-3" />
+                  </>
+                )}
+              </button>
+              <a
+                href={buildHotelBookingUrl({
+                  hotelName: hotel.name,
+                  city: plan.destination_city_name,
+                  startDate: plan.start_date,
+                  endDate: plan.end_date,
+                  travelers: plan.num_travelers,
+                })}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="no-print inline-flex items-center rounded-full border border-[#38424D]/25 bg-[#F9FAFB] px-3 py-1 text-[11px] font-semibold text-[#38424D] transition hover:border-[#EEC41E] hover:bg-[#EEC41E]/20 focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
+              >
+                Check live price →
+              </a>
+            </div>
           </div>
 
-          {hotelOptions.length > 0 ? (
+          {hotelDetailsOpen ? (
+            <div className="mt-3 rounded-xl border border-slate-100 bg-[#F9FAFB] px-3.5 py-2.5 text-xs text-[#38424D]">
+              {hotel.calculation_note ? (
+                <p className="font-medium">{hotel.calculation_note}</p>
+              ) : null}
+              <p className="mt-1 text-[11px] text-[#747E88]">{hotel.source_note}</p>
+              {selectedHotelOption ? (
+                <OptionScoreBreakdown item={selectedHotelOption} preset={priorityPreset} />
+              ) : null}
+            </div>
+          ) : null}
+
+          {sortedHotelOptions.length > 0 ? (
             <div className="mt-4 overflow-x-auto rounded-xl border border-slate-100">
               <table className="w-full text-left text-xs">
                 <thead className="bg-[#F9FAFB] text-[11px] font-semibold text-[#38424D] uppercase">
@@ -399,7 +572,7 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {hotelOptions.map((opt) => {
+                  {sortedHotelOptions.map((opt) => {
                     const isSelected = opt.is_selected || opt.record_id === hotel.record_id;
                     return (
                       <tr
@@ -419,6 +592,7 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                             ) : null}
                           </div>
                           <p className="text-[11px] text-[#747E88]">{opt.neighborhood}</p>
+                          <OptionScoreBreakdown item={opt} preset={priorityPreset} />
                         </td>
                         <td className="px-3 py-2 align-top whitespace-nowrap font-mono text-[#38424D]">
                           <div>
@@ -427,8 +601,12 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                               opt.nightly_range_inr?.[1] ?? opt.max_nightly_rate_inr
                             )}
                           </div>
-                          <div className="mt-1 flex items-center gap-1 font-sans">
+                          <div className="mt-1 flex flex-wrap items-center gap-1 font-sans">
                             <ProvenanceBadge label={opt.provenance} />
+                            <ProvenanceKindBadge
+                              kind={opt.provenance_kind ?? "ASSUMPTION_ENVELOPE"}
+                              calculationNote={opt.calculation_note}
+                            />
                           </div>
                         </td>
                         <td className="px-3 py-2 align-top whitespace-nowrap font-mono font-semibold text-[#38424D]">
@@ -552,19 +730,132 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
       <TripMap hotel={hotel} itinerary={itinerary} />
 
       <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-traveland-card">
-        <h3 className="text-lg font-bold text-[#38424D]">Day-by-Day Itinerary</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-lg font-bold text-[#38424D]">Day-by-Day Itinerary</h3>
+          <button
+            type="button"
+            onClick={() => downloadTripIcs(plan)}
+            className="no-print inline-flex items-center gap-1.5 rounded-full border border-[#38424D]/25 bg-[#F9FAFB] px-3.5 py-1.5 text-xs font-semibold text-[#38424D] transition hover:border-[#EEC41E] hover:bg-[#EEC41E]/25 focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
+          >
+            <Calendar className="h-3.5 w-3.5 text-[#8A6D05]" />
+            Export Calendar (.ics)
+          </button>
+        </div>
+
+        {itinerary.days.length > 0 ? (
+          <div
+            role="tablist"
+            aria-label="Itinerary Day Selector"
+            className="no-print mt-3 flex flex-wrap gap-2"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedDayTab === "all"}
+              onClick={() => setSelectedDayTab("all")}
+              className={`rounded-full border px-3 py-1 text-xs font-semibold transition focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none ${
+                selectedDayTab === "all"
+                  ? "border-[#38424D] bg-[#38424D] text-white"
+                  : "border-[#DBDBDB] bg-[#F9FAFB] text-[#38424D] hover:border-[#EEC41E]"
+              }`}
+            >
+              All Days ({itinerary.days.length})
+            </button>
+            {itinerary.days.map((day) => {
+              const isTabActive = selectedDayTab === day.day_number;
+              const tabItemCount =
+                day.slots.length + (day.day_number <= hotel.nights ? 1 : 0);
+              const tabSubtotal = computeDaySubtotalInr(day);
+              const hasWeather =
+                day.temp_max_c !== null &&
+                day.temp_max_c !== undefined &&
+                day.temp_min_c !== null &&
+                day.temp_min_c !== undefined;
+              return (
+                <button
+                  key={`tab-${day.day_number}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={isTabActive}
+                  onClick={() => setSelectedDayTab(day.day_number)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none ${
+                    isTabActive
+                      ? "border-[#38424D] bg-[#38424D] text-white"
+                      : "border-[#DBDBDB] bg-[#F9FAFB] text-[#38424D] hover:border-[#EEC41E]"
+                  }`}
+                >
+                  <span>Day {day.day_number}</span>
+                  <span className={isTabActive ? "text-slate-200" : "text-[#747E88]"}>
+                    · {tabItemCount} {tabItemCount === 1 ? "item" : "items"} ·{" "}
+                    {formatInr(tabSubtotal)}
+                  </span>
+                  {hasWeather ? (
+                    <span className={isTabActive ? "text-[#EEC41E]" : "text-[#8A6D05]"}>
+                      · {Math.round(day.temp_max_c!)}°/{Math.round(day.temp_min_c!)}°
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+
         <div className="mt-4 space-y-4">
-          {itinerary.days.map((day) => {
+          {visibleDays.map((day) => {
             const isEditing = editingDay === day.day_number;
+            const hasStayNight = day.day_number <= hotel.nights;
+            const dayItemCount = day.slots.length + (hasStayNight ? 1 : 0);
+            const daySubtotal = computeDaySubtotalInr(day);
+            const hasTemp =
+              day.temp_max_c !== null &&
+              day.temp_max_c !== undefined &&
+              day.temp_min_c !== null &&
+              day.temp_min_c !== undefined;
+            const isRainyDay =
+              day.precip_prob !== null && day.precip_prob !== undefined && day.precip_prob >= 60;
+            const stayOpen = Boolean(expandedStayDays[day.day_number]);
+
             return (
               <div
                 key={day.day_number}
                 className="print-break-inside-avoid rounded-xl border border-slate-200 bg-[#F9FAFB] p-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="text-sm font-bold text-[#38424D]">
-                    Day {day.day_number} · {day.trip_date} ({day.weekday})
-                  </h4>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="text-sm font-bold text-[#38424D]">
+                      Day {day.day_number} · {day.trip_date} ({day.weekday})
+                    </h4>
+                    <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#38424D] shadow-2xs">
+                      {dayItemCount} {dayItemCount === 1 ? "item" : "items"}
+                    </span>
+                    <span className="rounded-full bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#38424D] shadow-2xs">
+                      {formatInr(daySubtotal)}
+                    </span>
+                    {hasTemp ? (
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          isRainyDay
+                            ? "bg-sky-50 text-sky-800 border border-sky-200"
+                            : "bg-[#EEC41E]/20 text-[#8A6D05]"
+                        }`}
+                      >
+                        {isRainyDay ? (
+                          <CloudRain className="h-3 w-3" />
+                        ) : (
+                          <Sun className="h-3 w-3" />
+                        )}
+                        {Math.round(day.temp_max_c!)}° / {Math.round(day.temp_min_c!)}°C
+                        {day.precip_prob !== null && day.precip_prob !== undefined
+                          ? ` · ${day.precip_prob}% rain`
+                          : ""}
+                      </span>
+                    ) : null}
+                    {day.holiday_name ? (
+                      <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                        {day.holiday_name}
+                      </span>
+                    ) : null}
+                  </div>
 
                   <div className="no-print flex items-center gap-2">
                     <button
@@ -589,6 +880,12 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                     </button>
                   </div>
                 </div>
+
+                {day.day_strategy_note ? (
+                  <p className="mt-2 rounded-lg border-l-2 border-[#EEC41E] bg-white/90 px-3 py-1.5 text-xs italic text-[#5D6B7A]">
+                    {day.day_strategy_note}
+                  </p>
+                ) : null}
 
                 {isEditing ? (
                   <div className="mt-3 space-y-3 rounded-xl border border-[#EEC41E] bg-white p-3">
@@ -670,55 +967,169 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                       </button>
                     </div>
                   </div>
-                ) : day.slots.length === 0 ? (
-                  <p className="mt-2 text-xs text-[#747E88]">
-                    No activities scheduled on this day.
-                  </p>
                 ) : (
-                  <ul className="mt-3 space-y-2">
-                    {day.slots.map((slot) => {
-                      const feeDisplay = formatActivityEntryFee(
-                        slot.group_entry_fee_inr,
-                        slot.entry_fee_per_person_inr,
-                        slot.foreign_fee_inr
-                      );
-                      return (
-                        <li
-                          key={`${day.day_number}-${slot.attraction_record_id}`}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3.5 py-2.5 text-xs shadow-xs"
-                        >
-                          <div className="min-w-0">
-                            <span className="font-mono font-semibold text-[#38424D]">
-                              {slot.start_hour}:00–{slot.end_hour}:00
-                            </span>{" "}
-                            <span className="font-semibold text-[#38424D]">{slot.name}</span>{" "}
-                            <span className="text-[#747E88]">({slot.neighborhood})</span>
-                            {feeDisplay.foreignNote ? (
-                              <p className="mt-0.5 text-[11px] text-[#747E88]">
-                                {feeDisplay.foreignNote}
-                              </p>
-                            ) : null}
-                          </div>
+                  <div className="mt-3 space-y-2.5">
+                    {day.slots.length === 0 ? (
+                      <p className="text-xs text-[#747E88]">
+                        No activities scheduled on this day.
+                      </p>
+                    ) : (
+                      <ul className="space-y-2.5">
+                        {day.slots.map((slot) => {
+                          const feeDisplay = formatActivityEntryFee(
+                            slot.group_entry_fee_inr,
+                            slot.entry_fee_per_person_inr,
+                            slot.foreign_fee_inr
+                          );
+                          const cardKey = `${day.day_number}-${slot.attraction_record_id}`;
+                          const isExpanded = !collapsedActivityIds[cardKey];
+                          const slotDurationHrs = Math.max(1, slot.end_hour - slot.start_hour);
+                          const slotKind: ProvenanceKind =
+                            slot.provenance_kind ??
+                            (slot.provenance === "OSM_ESTIMATE"
+                              ? "UNKNOWN"
+                              : "RULE_BASED_ESTIMATE");
+                          const slotNarrative = slot.narrative || slot.activity_note;
 
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono font-semibold text-[#38424D]">
-                              {feeDisplay.primaryLabel}
+                          return (
+                            <li
+                              key={cardKey}
+                              className="rounded-lg border border-slate-100 bg-white px-3.5 py-3 text-xs shadow-xs"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-[#38424D]/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#38424D]">
+                                    <Clock className="h-3 w-3 text-[#8A6D05]" />
+                                    {formatHourSlot(slot.start_hour, slot.end_hour)}
+                                  </span>
+                                  <span className="font-semibold text-[#38424D]">{slot.name}</span>
+                                  <span className="text-[#747E88]">({slot.neighborhood})</span>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-mono font-semibold text-[#38424D]">
+                                    {feeDisplay.primaryLabel}
+                                  </span>
+                                  <ProvenanceKindBadge
+                                    kind={slotKind}
+                                    calculationNote={slot.calculation_note}
+                                  />
+                                  <ProvenanceBadge label={slot.provenance} />
+                                  <button
+                                    type="button"
+                                    aria-expanded={isExpanded}
+                                    aria-label={`Toggle details for ${slot.name}`}
+                                    onClick={() => toggleActivityDetails(cardKey)}
+                                    className="no-print inline-flex items-center rounded-full p-1 text-[#747E88] transition hover:bg-slate-100 hover:text-[#38424D] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
+                                  >
+                                    {isExpanded ? (
+                                      <ChevronUp className="h-3.5 w-3.5" />
+                                    ) : (
+                                      <ChevronDown className="h-3.5 w-3.5" />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove ${slot.name}`}
+                                    disabled={updateActivities.isPending}
+                                    onClick={() => handleRemoveSlot(day, slot.attraction_record_id)}
+                                    className="no-print inline-flex items-center rounded-full p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              {isExpanded ? (
+                                <div className="mt-2 space-y-2 border-t border-slate-100 pt-2">
+                                  {feeDisplay.foreignNote ? (
+                                    <p className="text-[11px] text-[#747E88]">
+                                      {feeDisplay.foreignNote}
+                                    </p>
+                                  ) : null}
+                                  {slotNarrative ? (
+                                    <p className="text-xs leading-relaxed text-[#38424D]">
+                                      {slotNarrative}
+                                    </p>
+                                  ) : null}
+                                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#747E88]">
+                                    <span className="inline-flex items-center gap-1">
+                                      <MapPin className="h-3 w-3 text-[#8A6D05]" />~
+                                      {slotDurationHrs}h · {slot.neighborhood},{" "}
+                                      {plan.destination_city_name}
+                                    </span>
+                                    {slot.contextual_tip ? (
+                                      <span className="inline-flex items-center rounded-full bg-[#EEC41E]/20 px-2.5 py-0.5 text-[10px] font-semibold text-[#8A6D05]">
+                                        {slot.contextual_tip}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                </div>
+                              ) : null}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+
+                    {hasStayNight ? (
+                      <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-full bg-[#38424D] px-2.5 py-0.5 text-[10px] font-bold text-white">
+                              Night {day.day_number} of {hotel.nights}
                             </span>
-                            <ProvenanceBadge label={slot.provenance} />
+                            <span className="font-semibold text-[#38424D]">{hotel.name}</span>
+                            <span className="text-[#747E88]">({hotel.neighborhood})</span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono font-semibold text-[#38424D]">
+                              {formatInr(nightlyStayGroupInr)}
+                            </span>
+                            <ProvenanceKindBadge
+                              kind={hotel.provenance_kind ?? "ASSUMPTION_ENVELOPE"}
+                              calculationNote={hotel.calculation_note}
+                            />
                             <button
                               type="button"
-                              aria-label={`Remove ${slot.name}`}
-                              disabled={updateActivities.isPending}
-                              onClick={() => handleRemoveSlot(day, slot.attraction_record_id)}
-                              className="no-print inline-flex items-center rounded-full p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
+                              aria-expanded={stayOpen}
+                              aria-label={`Toggle stay details for Night ${day.day_number}`}
+                              onClick={() => toggleStayDetails(day.day_number)}
+                              className="no-print inline-flex items-center rounded-full p-1 text-[#747E88] transition hover:bg-slate-100 hover:text-[#38424D] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              {stayOpen ? (
+                                <ChevronUp className="h-3.5 w-3.5" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              )}
                             </button>
                           </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                        </div>
+                        {stayOpen ? (
+                          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px] text-[#747E88]">
+                            <span>
+                              {hotel.calculation_note ||
+                                `${hotel.rooms_required} room(s) × ${formatInr(hotel.nightly_rate_inr)}/night (${hotel.tier} tier)`}
+                            </span>
+                            <a
+                              href={buildHotelBookingUrl({
+                                hotelName: hotel.name,
+                                city: plan.destination_city_name,
+                                startDate: plan.start_date,
+                                endDate: plan.end_date,
+                                travelers: plan.num_travelers,
+                              })}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="no-print font-semibold text-[#8A6D05] underline decoration-[#EEC41E] underline-offset-2 hover:text-[#38424D]"
+                            >
+                              Check live price →
+                            </a>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
                 )}
               </div>
             );
