@@ -4,6 +4,7 @@ import {
   ChevronUp,
   Clock,
   CloudRain,
+  Info,
   MapPin,
   Pencil,
   RefreshCw,
@@ -259,6 +260,30 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
 
   const selectedTransportBadge = resolveTransportBadge(transport.option);
 
+  const fallbackNotices = useMemo(() => {
+    const items: string[] = [...(plan.data_notices ?? [])];
+    const hasOsmVenue =
+      hotel.provenance === "OSM_ESTIMATE" ||
+      itinerary.days.some((d) => d.slots.some((s) => s.provenance === "OSM_ESTIMATE"));
+    if (
+      hasOsmVenue &&
+      !items.some(
+        (n) =>
+          n.toLowerCase().includes("opening hours") ||
+          n.toLowerCase().includes("fallback")
+      )
+    ) {
+      items.push("Live OSM venues included; opening hours unconfirmed.");
+    }
+    if (
+      transport.option.distance_is_approximate &&
+      !items.some((n) => n.toLowerCase().includes("approximate road distance"))
+    ) {
+      items.push("Route distance uses approximate road distance (Haversine ×1.25 fallback).");
+    }
+    return items;
+  }, [plan.data_notices, hotel.provenance, itinerary.days, transport.option.distance_is_approximate]);
+
   return (
     <section aria-label="Generated Trip Plan" className="space-y-6">
       <div className="print-break-inside-avoid rounded-2xl border border-slate-100 bg-white p-5 shadow-traveland-card sm:p-6">
@@ -283,6 +308,21 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
         >
           Estimates only — verify fares, schedules, and entry fees before booking.
         </div>
+
+        {fallbackNotices.length > 0 ? (
+          <div
+            role="status"
+            aria-label="Data source notice"
+            className="mt-3 flex items-start gap-2 rounded-xl border border-slate-200 bg-[#F9FAFB] px-3.5 py-2.5 text-xs text-[#38424D]"
+          >
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#747E88]" aria-hidden="true" />
+            <div className="space-y-0.5">
+              {fallbackNotices.map((notice, idx) => (
+                <p key={idx}>{notice}</p>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         {plan.warnings.length > 0 ? (
           <div className="mt-4 space-y-1 rounded-xl border border-[#EEC41E] bg-[#EEC41E]/10 p-3 text-xs text-[#38424D]">
@@ -331,6 +371,11 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
             </div>
           </div>
           <p className="mt-2 text-sm font-semibold text-[#8A6D05]">{transport.option.label}</p>
+          {transport.option.distance_is_approximate ? (
+            <span className="mt-1 inline-flex items-center rounded-full border border-slate-200 bg-[#F9FAFB] px-2 py-0.5 text-[10px] font-medium text-[#747E88]">
+              Approximate road distance
+            </span>
+          ) : null}
           <p className="mt-1 text-xs text-[#747E88]">{transport.rationale}</p>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <p className="font-mono text-sm font-bold text-[#38424D]">
@@ -415,6 +460,11 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                             #{idx + 1} {item.option.mode}
                           </span>
                           <p className="text-[11px] text-[#747E88]">{item.option.label}</p>
+                          {item.option.distance_is_approximate ? (
+                            <span className="mt-0.5 inline-block rounded border border-slate-200 bg-[#F9FAFB] px-1.5 py-0.5 text-[10px] font-medium text-[#747E88]">
+                              Approximate road distance
+                            </span>
+                          ) : null}
                           <p className="mt-0.5 text-[10px] text-[#747E88]">
                             {item.comparison_reason}
                           </p>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -241,12 +242,14 @@ def test_itinerary_uniqueness_revision_and_long_trip_pacing(tmp_path: Path) -> N
     assert len(seen) == len(set(seen))
 
     # 3. Long 18-day trip in fallback: zero wrap-around, >=2 middle slots, 0.00 pacing blocks
+    start_18d = date.today() + timedelta(days=5)
+    end_18d = start_18d + timedelta(days=18)
     profile_18d = parse_trip_request(
         {
             "origin_city": "Delhi",
             "destination_city": "Jaipur",
-            "start_date": "2026-12-05",
-            "end_date": "2026-12-23",
+            "start_date": start_18d.isoformat(),
+            "end_date": end_18d.isoformat(),
             "num_travelers": 2,
             "total_budget_inr": "150000",
         },

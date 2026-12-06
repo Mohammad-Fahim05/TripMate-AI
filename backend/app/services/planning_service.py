@@ -76,6 +76,7 @@ def run_planning_job(
     checkpointer_manager: CheckpointerManager,
     fake_scenario: FakeScenario = "valid",
     daily_tracker: DailyTokenTracker | None = None,
+    context_provider: TripContextProvider | None = None,
 ) -> None:
     """Execute the 4-agent LangGraph pipeline and persist events and final TripPlanModel."""
     with session_factory() as init_db:
@@ -131,6 +132,9 @@ def run_planning_job(
         llm_client = build_llm_client(
             settings, fake_scenario=fake_scenario, daily_tracker=tracker
         )
+        resolved_context_provider = context_provider or TripContextProvider(
+            offline_mode=(settings.data_mode != "live")
+        )
         final_plan, _events = execute_trip_planning_graph(
             session_id=session_id,
             job_id=job_id,
@@ -144,7 +148,7 @@ def run_planning_job(
             max_agent_retries=settings.max_agent_retries,
             max_itinerary_revisions=settings.max_itinerary_revisions,
             on_event=record_event,
-            context_provider=TripContextProvider(offline_mode=(settings.llm_provider == "fake")),
+            context_provider=resolved_context_provider,
         )
 
         with session_factory() as finish_db:

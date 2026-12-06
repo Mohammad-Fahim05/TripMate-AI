@@ -20,7 +20,7 @@ const MOCK_HEALTH: HealthResponse = {
   app_name: "TripMate AI",
   version: "0.1.0",
   environment: "development",
-  data_mode: "offline_json",
+  data_mode: "catalog",
   default_currency: "INR",
   llm_provider: "fake",
   request_id: "req-ui-001",
@@ -1313,5 +1313,41 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     expect(createObjectUrlMock).toHaveBeenCalledTimes(1);
     expect(anchorClickSpy).toHaveBeenCalledTimes(1);
     expect(revokeObjectUrlMock).toHaveBeenCalledWith("blob:mock-ics-url");
+  });
+
+  it("renders calm fallback data banner and approximate road distance badge", () => {
+    const queryClient = new QueryClient();
+    const fallbackDetail: TripPlanDetailResponse = {
+      ...MOCK_PLAN_DETAIL,
+      plan: {
+        ...MOCK_PLAN_DETAIL.plan,
+        transport: {
+          ...MOCK_PLAN_DETAIL.plan.transport,
+          option: {
+            ...MOCK_PLAN_DETAIL.plan.transport.option,
+            distance_source: "haversine_1.25_fallback",
+            distance_is_approximate: true,
+          },
+        },
+        data_notices: [
+          "Live attraction data temporarily unavailable — showing verified catalog fallback.",
+          "Live OSM venues included; opening hours unconfirmed.",
+        ],
+      },
+    };
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TripPlanResult detail={fallbackDetail} />
+      </QueryClientProvider>
+    );
+
+    expect(
+      screen.getByText(/Live attraction data temporarily unavailable — showing verified catalog fallback\./i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Live OSM venues included; opening hours unconfirmed\./i)
+    ).toBeInTheDocument();
+    expect(screen.getByText("Approximate road distance")).toBeInTheDocument();
   });
 });

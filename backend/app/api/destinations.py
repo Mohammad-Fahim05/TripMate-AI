@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel
 
-from app.agents.place_provider import PlaceProvider
+from app.agents.place_provider import CityNotFoundError, PlaceProvider
 from app.schemas.catalog import Provenance
 from app.schemas.plans import CatalogEstimateResponse, DestinationSummary
 from app.services.budget_service import estimate_trip_precheck
@@ -15,12 +15,16 @@ from app.services.catalog_service import TripCatalog
 router = APIRouter(prefix="/api/v1", tags=["destinations"])
 
 
-def _catalog_with_cities(request: Request, *city_queries: str) -> TripCatalog:
+def _catalog_with_cities(
+    request: Request, *city_queries: str, raise_on_not_found: bool = False
+) -> TripCatalog:
     base_catalog: TripCatalog = request.app.state.catalog
     place_provider: PlaceProvider | None = getattr(request.app.state, "place_provider", None)
     if place_provider is None:
         return base_catalog
-    return place_provider.build_catalog_for_queries(*city_queries)
+    return place_provider.build_catalog_for_queries(
+        *city_queries, raise_on_not_found=raise_on_not_found
+    )
 
 
 class AttractionSummary(BaseModel):
@@ -108,8 +112,10 @@ def get_catalog_estimate(
     ] = "any",
 ) -> CatalogEstimateResponse:
     """Compute deterministic INR tier estimates and recommended tier with zero LLM calls."""
-    catalog = _catalog_with_cities(request, origin_city, destination_city)
     try:
+        catalog = _catalog_with_cities(
+            request, origin_city, destination_city, raise_on_not_found=True
+        )
         return estimate_trip_precheck(
             origin_city_query=origin_city,
             destination_city_query=destination_city,
@@ -118,7 +124,16 @@ def get_catalog_estimate(
             budget_inr=budget_inr,
             transport_preference=transport_preference,
             catalog=catalog,
+            transport_provider=getattr(request.app.state, "transport_provider", None),
         )
+    except CityNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "city_not_found",
+                "message": str(exc),
+            },
+        ) from exc
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

@@ -29,6 +29,7 @@ from app.core.security import SlidingWindowRateLimiter
 from app.db.checkpointer import CheckpointerManager
 from app.db.session import create_session_factory, create_sqlite_engine
 from app.services.catalog_service import load_and_validate_catalog
+from app.services.context_providers import TripContextProvider
 from app.services.session_service import recover_stale_jobs
 from app.services.transport_provider import build_transport_provider
 
@@ -50,6 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             session_factory=session_factory,
         )
 
+        live_data = resolved_settings.data_mode == "live"
         app.state.db_engine = engine
         app.state.session_factory = session_factory
         app.state.checkpointer_manager = checkpointer_manager
@@ -58,8 +60,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.place_provider = PlaceProvider(
             catalog=catalog,
             session_factory=session_factory,
+            allow_live_network=live_data,
+            strict_catalog_only=not live_data,
         )
         app.state.transport_provider = transport_provider
+        app.state.context_provider = TripContextProvider(offline_mode=not live_data)
         app.state.daily_token_tracker = DailyTokenTracker(
             max_daily_tokens=resolved_settings.max_daily_tokens,
             session_factory=session_factory,

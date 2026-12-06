@@ -7,6 +7,7 @@ import math
 import statistics
 import sys
 import tempfile
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
@@ -185,6 +186,33 @@ def _verify_budget_consistency(plan: dict[str, Any], catalog: TripCatalog) -> bo
     )
 
 
+def _normalize_scenario_dates(req: dict[str, Any]) -> dict[str, Any]:
+    """Shift valid future-intent scenario dates past today in 7-day steps (keeps weekdays)."""
+    updated = dict(req)
+    raw_start = updated.get("start_date")
+    raw_end = updated.get("end_date")
+    if (
+        not isinstance(raw_start, str)
+        or not isinstance(raw_end, str)
+        or not raw_start
+        or not raw_end
+    ):
+        return updated
+    try:
+        start_d = date.fromisoformat(raw_start)
+        end_d = date.fromisoformat(raw_end)
+    except ValueError:
+        return updated
+
+    today = date.today()
+    if end_d > start_d and start_d <= today:
+        weeks_ahead = ((today - start_d).days // 7) + 1
+        delta = timedelta(days=weeks_ahead * 7)
+        updated["start_date"] = (start_d + delta).isoformat()
+        updated["end_date"] = (end_d + delta).isoformat()
+    return updated
+
+
 def _compute_p95(values: list[int]) -> int:
     if not values:
         return 0
@@ -238,7 +266,7 @@ def run_all_scenarios(
 
             for sc in scenarios:
                 sc_id = str(sc["id"])
-                req = dict(sc["request"])
+                req = _normalize_scenario_dates(dict(sc["request"]))
                 expected_outcome = str(sc["expected_outcome"])
                 fake_scenario: FakeScenario = sc.get("fake_scenario", "valid")
 

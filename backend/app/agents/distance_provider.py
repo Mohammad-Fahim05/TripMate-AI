@@ -14,6 +14,7 @@ import httpx
 from sqlalchemy import inspect
 from sqlalchemy.orm import sessionmaker
 
+from app.core.provider_health import acquire_outbound_slot, get_provider_health_registry
 from app.models.entities import CachedRouteModel, utc_now
 
 logger = logging.getLogger("tripmate.distance_provider")
@@ -41,6 +42,18 @@ class RouteDistanceResult:
     duration_minutes: int
     distance_source: Literal["osrm", "haversine_1.25_fallback"]
     from_cache: bool = False
+
+    @property
+    def is_approximate(self) -> bool:
+        """Return True when OSRM failed/was skipped and approximate Haversine x1.25 was used."""
+        return self.distance_source == "haversine_1.25_fallback"
+
+    @property
+    def provenance_label(self) -> str:
+        """Human-readable label identifying OSRM route vs approximate road distance."""
+        if self.distance_source == "osrm":
+            return "OSRM road route"
+        return "Approximate road distance (Haversine × 1.25 fallback)"
 
 
 class DistanceProvider:
@@ -149,7 +162,8 @@ class DistanceProvider:
             f"{origin_lng},{origin_lat};{dest_lng},{dest_lat}?overview=false"
         )
         try:
-            resp = client.get(url, timeout=self.timeout_seconds)
+            with acquire_outbound_slot():
+                resp = client.get(url, timeout=self.timeout_seconds)
             resp.raise_for_status()
             payload = resp.json()
             routes = payload.get("routes")
@@ -162,6 +176,7 @@ class DistanceProvider:
                 raise ValueError("OSRM returned non-positive distance")
             km = max(Decimal("10.0"), Decimal(str(round(dist_meters / 1000.0, 1))))
             mins = max(30, int(round(dur_seconds / 60.0)))
+            get_provider_health_registry().record_success("osrm")
             return RouteDistanceResult(
                 distance_km=km,
                 duration_minutes=mins,
@@ -222,6 +237,7 @@ class DistanceProvider:
                 TypeError,
                 ValueError,
             ) as exc:
+                get_provider_health_registry().record_error("osrm", str(exc))
                 logger.warning(
                     "osrm_fallback_to_haversine",
                     extra={

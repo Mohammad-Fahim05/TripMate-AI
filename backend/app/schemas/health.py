@@ -6,6 +6,14 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
+class ProviderHealthStatus(BaseModel):
+    """Runtime availability and last successful response timestamp for a provider."""
+
+    status: Literal["ok", "degraded", "idle"] = "idle"
+    last_success_at: str = "not_called_yet"
+    last_error: str | None = None
+
+
 class HealthResponse(BaseModel):
     """Structured health check response returned by GET /api/v1/health."""
 
@@ -13,8 +21,9 @@ class HealthResponse(BaseModel):
     app_name: str
     version: str
     environment: Literal["development", "staging", "production"]
-    data_mode: Literal["offline_json"]
+    data_mode: Literal["live", "catalog"]
     default_currency: Literal["INR"]
     llm_provider: Literal["fake", "gemini"]
+    providers: dict[str, ProviderHealthStatus] = Field(default_factory=dict)
     request_id: str | None = Field(default=None)
     timestamp_utc: datetime

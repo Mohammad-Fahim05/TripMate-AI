@@ -11,6 +11,8 @@ from typing import Any
 
 import httpx
 
+from app.core.provider_health import acquire_outbound_slot, get_provider_health_registry
+
 logger = logging.getLogger("tripmate.context")
 
 OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
@@ -135,17 +137,20 @@ class WeatherContextProvider:
 
         parsed: dict[date, DailyWeatherForecast] = {}
         try:
-            if self._http_client is not None:
-                resp = self._http_client.get(
-                    OPEN_METEO_FORECAST_URL, params=params, timeout=self.timeout_seconds
-                )
-            else:
-                with httpx.Client(timeout=self.timeout_seconds) as client:
-                    resp = client.get(OPEN_METEO_FORECAST_URL, params=params)
+            with acquire_outbound_slot():
+                if self._http_client is not None:
+                    resp = self._http_client.get(
+                        OPEN_METEO_FORECAST_URL, params=params, timeout=self.timeout_seconds
+                    )
+                else:
+                    with httpx.Client(timeout=self.timeout_seconds) as client:
+                        resp = client.get(OPEN_METEO_FORECAST_URL, params=params)
             resp.raise_for_status()
             payload = resp.json()
             parsed = _parse_open_meteo_payload(payload)
+            get_provider_health_registry().record_success("open_meteo")
         except (httpx.HTTPError, httpx.TimeoutException, ValueError, TypeError, KeyError) as exc:
+            get_provider_health_registry().record_error("open_meteo", str(exc))
             logger.debug("open_meteo_fallback", extra={"extra_fields": {"error": str(exc)}})
             return {}
 
@@ -225,11 +230,12 @@ class HolidayContextProvider:
         url = NAGER_PUBLIC_HOLIDAYS_URL.format(year=year)
         parsed: dict[date, PublicHolidayInfo] = {}
         try:
-            if self._http_client is not None:
-                resp = self._http_client.get(url, timeout=self.timeout_seconds)
-            else:
-                with httpx.Client(timeout=self.timeout_seconds) as client:
-                    resp = client.get(url)
+            with acquire_outbound_slot():
+                if self._http_client is not None:
+                    resp = self._http_client.get(url, timeout=self.timeout_seconds)
+                else:
+                    with httpx.Client(timeout=self.timeout_seconds) as client:
+                        resp = client.get(url)
             resp.raise_for_status()
             payload = resp.json()
             if isinstance(payload, list):
@@ -251,7 +257,9 @@ class HolidayContextProvider:
                             name=name or local_name,
                             local_name=local_name or name,
                         )
+            get_provider_health_registry().record_success("nager_date")
         except (httpx.HTTPError, httpx.TimeoutException, ValueError, TypeError, KeyError) as exc:
+            get_provider_health_registry().record_error("nager_date", str(exc))
             logger.debug("nager_holiday_fallback", extra={"extra_fields": {"error": str(exc)}})
             return {}
 
