@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal
 
+from app.agents.distance_provider import DistanceProvider
 from app.agents.hotel_pricing import resolve_travel_season
 from app.core.decimal_utils import ceil_div, quantize_inr
 from app.schemas.agents import FinalTripPlanPayload
@@ -25,6 +26,7 @@ from app.schemas.trip import (
 from app.services.catalog_service import TripCatalog
 from app.services.transport_provider import (
     LocalTransportProvider,
+    TransportProvider,
     apply_transport_policy,
 )
 
@@ -32,7 +34,10 @@ TIGHT_BUFFER_RATIO = Decimal("0.10")
 
 
 def _estimate_minimum_transport_inr(
-    profile: TripProfile, catalog: TripCatalog
+    profile: TripProfile,
+    catalog: TripCatalog,
+    *,
+    transport_provider: TransportProvider | None = None,
 ) -> tuple[Decimal, str]:
     route = catalog.get_route(profile.origin_city_id, profile.destination_city_id)
     if route is None:
@@ -40,7 +45,10 @@ def _estimate_minimum_transport_inr(
             f"No route entry for {profile.origin_city_id} -> {profile.destination_city_id}"
         )
 
-    raw_options = LocalTransportProvider().get_options(
+    provider = transport_provider or LocalTransportProvider(
+        distance_provider=DistanceProvider(allow_live_network=False)
+    )
+    raw_options = provider.get_options(
         origin_city_id=profile.origin_city_id,
         destination_city_id=profile.destination_city_id,
         num_travelers=profile.num_travelers,
@@ -248,12 +256,19 @@ def build_budget_summary(
     )
 
 
-def evaluate_budget(profile: TripProfile, catalog: TripCatalog) -> BudgetSummary:
+def evaluate_budget(
+    profile: TripProfile,
+    catalog: TripCatalog,
+    *,
+    transport_provider: TransportProvider | None = None,
+) -> BudgetSummary:
     """Compute preliminary INR category breakdown and feasibility using city/tier Decimal math."""
     assumptions = catalog.cost_assumptions
     city_tier = assumptions.for_city_tier(profile.destination_city_id, profile.stay_tier)
 
-    transport_inr, transport_label = _estimate_minimum_transport_inr(profile, catalog)
+    transport_inr, transport_label = _estimate_minimum_transport_inr(
+        profile, catalog, transport_provider=transport_provider
+    )
     rooms_required = ceil_div(profile.num_travelers, assumptions.occupancy.max_guests_per_room)
     season = resolve_travel_season(profile.start_date, profile.destination_city_id)
     seasonal_room_night = quantize_inr(city_tier.room_night_inr * season.multiplier)
@@ -481,6 +496,7 @@ def estimate_trip_precheck(
     budget_inr: Decimal,
     transport_preference: Literal["any", "train", "bus", "cab", "flight"] = "any",
     catalog: TripCatalog,
+    transport_provider: TransportProvider | None = None,
 ) -> CatalogEstimateResponse:
     """Fast deterministic pre-submit estimate across stay tiers with zero LLM calls."""
     origin_city = catalog.resolve_city(origin_city_query)
@@ -511,7 +527,9 @@ def estimate_trip_precheck(
         transport_preference=transport_preference,
         continue_anyway=True,
     )
-    transport_inr, transport_label = _estimate_minimum_transport_inr(base_profile, catalog)
+    transport_inr, transport_label = _estimate_minimum_transport_inr(
+        base_profile, catalog, transport_provider=transport_provider
+    )
 
     dest_hotels = [h for h in catalog.hotels if h.city_id == dest_city.city_id]
     tier_estimates: list[CatalogTierEstimate] = []

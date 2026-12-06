@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import AliasChoices, Field, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _INSECURE_SECRET_KEYS = frozenset(
@@ -64,7 +64,7 @@ class Settings(BaseSettings):
     ip_rate_limit_requests: int | None = None
     rate_limit_window_seconds: int = 60
 
-    data_mode: Literal["offline_json"] = "offline_json"
+    data_mode: Literal["live", "catalog"] = "catalog"
     default_currency: Literal["INR"] = "INR"
 
     llm_provider: Literal["fake", "gemini"] = "fake"
@@ -76,6 +76,17 @@ class Settings(BaseSettings):
     llm_request_timeout_seconds: float = 30.0
     max_agent_retries: int = 1
     max_itinerary_revisions: int = 2
+
+    @field_validator("data_mode", mode="before")
+    @classmethod
+    def normalize_data_mode(cls, value: object) -> object:
+        """Accept legacy 'offline_json' alias while canonicalizing to 'live' or 'catalog'."""
+        if isinstance(value, str):
+            cleaned = value.strip().lower()
+            if cleaned == "offline_json":
+                return "catalog"
+            return cleaned
+        return value
 
     @model_validator(mode="after")
     def validate_production_security(self) -> "Settings":

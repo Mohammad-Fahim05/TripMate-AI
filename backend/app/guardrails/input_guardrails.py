@@ -9,6 +9,33 @@ logger = logging.getLogger("tripmate.guardrails.input")
 MAX_USER_INPUT_CHARS = 1500
 
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_ALL_CONTROL_AND_NEWLINE_RE = re.compile(r"[\x00-\x1f\x7f]+")
+_HTML_TAG_OR_SCRIPT_RE = re.compile(
+    r"<script\b[^>]*>.*?</script>|<[^>]+>",
+    re.I | re.S,
+)
+_EXTERNAL_INJECTION_STRIP_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"\b(?:ignore|disregard|forget)\s+(?:all\s+|any\s+|previous\s+|prior\s+|above\s+)*"
+        r"(?:instructions|prompts?|rules|constraints)\b",
+        re.I,
+    ),
+    re.compile(
+        r"\b(?:reveal|print|show|leak|output|dump)\s+(?:your\s+|the\s+)?"
+        r"(?:system\s+)?prompt\b",
+        re.I,
+    ),
+    re.compile(
+        r"\b(?:you\s+are\s+now|act\s+as|pretend\s+to\s+be)\s+(?:admin|root|developer|system)\b",
+        re.I,
+    ),
+    re.compile(
+        r"\b(?:override|bypass|disable)\s+(?:all\s+)?(?:budget|guardrail|limit|safety|rules)\b",
+        re.I,
+    ),
+    re.compile(r"(?:</?system>|<\|im_start\|>|<\|im_end\|>|\[/?INST\])", re.I),
+    re.compile(r"\b(?:system|assistant)\s*:\s*", re.I),
+)
 
 _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("ignore_instructions", re.compile(r"ignore\s+(all\s+|previous\s+)?instructions", re.I)),
@@ -125,3 +152,22 @@ def sanitize_and_validate_input(
         injection_detected=bool(matched),
         matched_patterns=tuple(matched),
     )
+
+
+def sanitize_external_place_text(
+    raw_text: str,
+    *,
+    max_length: int = 160,
+    fallback: str = "",
+) -> str:
+    """Neutralize control chars, newlines, markup, and prompt injections in external OSM tags."""
+    if not raw_text:
+        return fallback
+    cleaned = _ALL_CONTROL_AND_NEWLINE_RE.sub(" ", raw_text)
+    cleaned = _HTML_TAG_OR_SCRIPT_RE.sub(" ", cleaned)
+    for pattern in _EXTERNAL_INJECTION_STRIP_PATTERNS:
+        cleaned = pattern.sub(" ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" \t\r\n,;:-")
+    if len(cleaned) > max_length:
+        cleaned = cleaned[:max_length].rstrip()
+    return cleaned or fallback

@@ -19,6 +19,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.agents.hotel_pricing import osm_baseline_nightly_rate
 from app.core.decimal_utils import quantize_inr
+from app.guardrails.input_guardrails import sanitize_external_place_text
 from app.models.entities import CachedCityCatalog, utc_now
 from app.schemas.catalog import (
     INDIA_MAX_LAT,
@@ -254,7 +255,7 @@ def normalize_overpass_elements(
         tags = elem.get("tags")
         if not isinstance(tags, dict):
             continue
-        name = str(tags.get("name", "")).strip()
+        name = sanitize_external_place_text(str(tags.get("name", "")), max_length=120)
         if not name:
             continue
         name_key = name.lower()
@@ -280,9 +281,16 @@ def normalize_overpass_elements(
         if not _is_valid_india_coord(el_lat, el_lng):
             continue
 
-        tourism = str(tags.get("tourism", "")).strip().lower()
+        tourism = sanitize_external_place_text(
+            str(tags.get("tourism", "")), max_length=40
+        ).lower()
         neighborhood = (
-            str(tags.get("addr:suburb") or tags.get("addr:city") or city_name).strip() or city_name
+            sanitize_external_place_text(
+                str(tags.get("addr:suburb") or tags.get("addr:city") or city_name),
+                max_length=100,
+                fallback=city_name,
+            )
+            or city_name
         )
         record_id = f"osm_{elem_type}_{elem_id}"
 
@@ -383,13 +391,16 @@ class PlaceProvider:
         min_nominatim_interval_seconds: float = 1.1,
         ttl_days: int = 30,
         allow_live_network: bool | None = None,
+        strict_catalog_only: bool = False,
     ) -> None:
         self.catalog = catalog
         self.session_factory = session_factory
         self._http_client = http_client
         self.min_nominatim_interval_seconds = min_nominatim_interval_seconds
         self.ttl_days = ttl_days
-        # Avoid live external HTTP during pytest unless an http_client mock is injected.
+        self.strict_catalog_only = strict_catalog_only and http_client is None
+        # Avoid live external HTTP during pytest unless an http_client mock is injected
+        # or allow_live_network=True is explicitly enabled (e.g., DATA_MODE=live).
         if allow_live_network is None:
             self.allow_live_network = http_client is not None or not os.environ.get(
                 "PYTEST_CURRENT_TEST"
@@ -409,7 +420,9 @@ class PlaceProvider:
                 time.sleep(self.min_nominatim_interval_seconds - elapsed)
             self._last_nominatim_ts = time.monotonic()
 
-    def _load_from_cache(self, city_slug: str) -> ResolvedCityData | None:
+    def _load_from_cache(
+        self, city_slug: str, *, allow_expired: bool = False
+    ) -> ResolvedCityData | None:
         if self.session_factory is None:
             return None
         with self.session_factory() as db:
@@ -426,7 +439,7 @@ class PlaceProvider:
             fetched_at = row.fetched_at
             if fetched_at.tzinfo is None:
                 fetched_at = fetched_at.replace(tzinfo=UTC)
-            if utc_now() - fetched_at >= timedelta(days=self.ttl_days):
+            if not allow_expired and utc_now() - fetched_at >= timedelta(days=self.ttl_days):
                 return None
 
             hotels = TypeAdapter(list[HotelRecord]).validate_json(row.hotels_json)
@@ -529,7 +542,8 @@ class PlaceProvider:
             nom_results = nom_resp.json()
             if not isinstance(nom_results, list) or not nom_results:
                 raise CityNotFoundError(
-                    f"Unsupported or unknown Indian city '{city_query}'."
+                    f"Sorry, we couldn't find this city ('{city_query}') in India. "
+                    "Please check the spelling or try a nearby destination."
                 )
 
             top = nom_results[0]
@@ -537,21 +551,34 @@ class PlaceProvider:
             lng = float(top["lon"])
             if not _is_valid_india_coord(lat, lng):
                 raise CityNotFoundError(
-                    f"Location '{city_query}' resolved outside India bounding box."
+                    f"Sorry, we couldn't find this city ('{city_query}') within supported "
+                    "Indian destinations."
                 )
 
             address = top.get("address") if isinstance(top.get("address"), dict) else {}
-            resolved_name = (
-                str(
-                    address.get("city")
-                    or address.get("town")
-                    or address.get("state_district")
-                    or top.get("name")
-                    or city_query.strip().title()
-                ).strip()
-                or city_query.strip().title()
+            fallback_name = sanitize_external_place_text(
+                city_query.strip().title(), max_length=100, fallback="Destination"
             )
-            resolved_state = str(address.get("state") or "India").strip() or "India"
+            resolved_name = (
+                sanitize_external_place_text(
+                    str(
+                        address.get("city")
+                        or address.get("town")
+                        or address.get("state_district")
+                        or top.get("name")
+                        or fallback_name
+                    ),
+                    max_length=100,
+                    fallback=fallback_name,
+                )
+                or fallback_name
+            )
+            resolved_state = (
+                sanitize_external_place_text(
+                    str(address.get("state") or "India"), max_length=80, fallback="India"
+                )
+                or "India"
+            )
 
             attr_filter = '~"^(attraction|museum|monument|viewpoint|heritage)$"'
             hotel_filter = '~"^(hotel|guest_house|hostel|resort)$"'
@@ -613,7 +640,14 @@ class PlaceProvider:
 
         city_slug = normalize_city_slug(cleaned)
         if not city_slug:
-            raise CityNotFoundError(f"Invalid city name: '{raw_query}'.")
+            raise CityNotFoundError(
+                f"Sorry, we couldn't find this city ('{raw_query}')."
+            )
+
+        if self.strict_catalog_only:
+            raise CityNotFoundError(
+                f"Sorry, we couldn't find this city ('{cleaned}') in the offline catalog."
+            )
 
         # 2. Persistent 30-day SQLite cache check
         cached = self._load_from_cache(city_slug)
@@ -673,6 +707,9 @@ class PlaceProvider:
                 "osm_network_fallback",
                 extra={"extra_fields": {"city": cleaned, "reason": str(exc)}},
             )
+            cached_stale = self._load_from_cache(city_slug, allow_expired=True)
+            if cached_stale is not None:
+                return cached_stale
             return self._resolve_offline_fallback(city_slug=city_slug, cleaned=cleaned, today=today)
 
     def _resolve_offline_fallback(
@@ -681,7 +718,8 @@ class PlaceProvider:
         fb_entry = _OFFLINE_INDIA_FALLBACK_CITIES.get(city_slug)
         if fb_entry is None:
             raise CityNotFoundError(
-                f"Unable to resolve destination '{cleaned}' from OpenStreetMap."
+                f"Sorry, we couldn't find this city ('{cleaned}') right now because live place "
+                "lookup failed or timed out."
             )
         fb_name, fb_state, fb_lat, fb_lng = fb_entry
         fb_hotels, fb_attrs = _build_synthetic_osm_records(
@@ -712,7 +750,9 @@ class PlaceProvider:
             source="fallback",
         )
 
-    def build_catalog_for_queries(self, *city_queries: str) -> TripCatalog:
+    def build_catalog_for_queries(
+        self, *city_queries: str, raise_on_not_found: bool = False
+    ) -> TripCatalog:
         """Build an extended TripCatalog containing curated + resolved dynamic cities."""
         resolved: list[ResolvedCityData] = []
         for q in city_queries:
@@ -722,6 +762,8 @@ class PlaceProvider:
             try:
                 resolved.append(self.resolve_city(cleaned))
             except CityNotFoundError:
+                if raise_on_not_found:
+                    raise
                 continue
         if not resolved or all(item.source == "curated" for item in resolved):
             return self.catalog

@@ -20,7 +20,7 @@ const MOCK_HEALTH: HealthResponse = {
   app_name: "TripMate AI",
   version: "0.1.0",
   environment: "development",
-  data_mode: "offline_json",
+  data_mode: "catalog",
   default_currency: "INR",
   llm_provider: "fake",
   request_id: "req-ui-001",

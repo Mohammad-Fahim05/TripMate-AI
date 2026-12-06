@@ -13,7 +13,7 @@ class HealthResponse(BaseModel):
     app_name: str
     version: str
     environment: Literal["development", "staging", "production"]
-    data_mode: Literal["offline_json"]
+    data_mode: Literal["live", "catalog"]
     default_currency: Literal["INR"]
     llm_provider: Literal["fake", "gemini"]
     request_id: str | None = Field(default=None)

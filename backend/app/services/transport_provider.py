@@ -408,9 +408,11 @@ def build_transport_provider(
     session_factory: Any = None,
 ) -> TransportProvider:
     """Construct formula-driven transport provider wired to DistanceProvider & data/rates.json."""
-    _ = settings
     return LocalTransportProvider(
-        distance_provider=DistanceProvider(session_factory=session_factory),
+        distance_provider=DistanceProvider(
+            session_factory=session_factory,
+            allow_live_network=(settings.data_mode == "live"),
+        ),
         rates_card=load_rates_card(),
     )
 

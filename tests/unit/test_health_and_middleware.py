@@ -22,7 +22,7 @@ def test_health_endpoint_generates_request_id_and_returns_metadata() -> None:
     body = response.json()
     assert body["status"] == "ok"
     assert body["app_name"] == "TripMate AI"
-    assert body["data_mode"] == "offline_json"
+    assert body["data_mode"] == "catalog"
     assert body["default_currency"] == "INR"
     assert body["llm_provider"] == "fake"
     assert body["request_id"] == request_id

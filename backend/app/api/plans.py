@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from app.agents.place_provider import PlaceProvider
+from app.agents.place_provider import CityNotFoundError, PlaceProvider
 from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.guardrails.input_guardrails import InputGuardrailError, sanitize_and_validate_input
@@ -43,12 +43,16 @@ from app.services.session_service import get_current_session, get_owned_plan
 router = APIRouter(prefix="/api/v1/plans", tags=["plans"])
 
 
-def _resolve_catalog(request: Request, *city_queries: str) -> TripCatalog:
+def _resolve_catalog(
+    request: Request, *city_queries: str, raise_on_not_found: bool = False
+) -> TripCatalog:
     base_catalog: TripCatalog = request.app.state.catalog
     place_provider: PlaceProvider | None = getattr(request.app.state, "place_provider", None)
     if place_provider is None:
         return base_catalog
-    return place_provider.build_catalog_for_queries(*city_queries)
+    return place_provider.build_catalog_for_queries(
+        *city_queries, raise_on_not_found=raise_on_not_found
+    )
 
 
 @router.get(
@@ -79,7 +83,15 @@ def create_trip_plan(
     settings: Settings = Depends(get_settings),  # noqa: B008
 ) -> TripPlanCreateResponse:
     """Validate input, evaluate Decimal budget feasibility, and enqueue 4-agent LangGraph job."""
-    catalog = _resolve_catalog(request, payload.origin_city, payload.destination_city)
+    try:
+        catalog = _resolve_catalog(
+            request, payload.origin_city, payload.destination_city, raise_on_not_found=True
+        )
+    except CityNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "city_not_found", "message": str(exc)},
+        ) from exc
 
     try:
         guardrail_res = sanitize_and_validate_input(payload.notes)
@@ -115,7 +127,11 @@ def create_trip_plan(
             },
         ) from exc
 
-    preliminary = evaluate_budget(profile, catalog)
+    preliminary = evaluate_budget(
+        profile,
+        catalog,
+        transport_provider=getattr(request.app.state, "transport_provider", None),
+    )
     if not preliminary.can_proceed:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -174,6 +190,7 @@ def create_trip_plan(
         checkpointer_manager=request.app.state.checkpointer_manager,
         fake_scenario=getattr(request.app.state, "fake_scenario", "valid"),
         daily_tracker=getattr(request.app.state, "daily_token_tracker", None),
+        context_provider=getattr(request.app.state, "context_provider", None),
     )
 
     return TripPlanCreateResponse(
