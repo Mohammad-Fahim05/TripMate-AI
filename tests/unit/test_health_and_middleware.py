@@ -26,6 +26,9 @@ def test_health_endpoint_generates_request_id_and_returns_metadata() -> None:
     assert body["default_currency"] == "INR"
     assert body["llm_provider"] == "fake"
     assert body["request_id"] == request_id
+    for key in ("nominatim_overpass", "osrm", "open_meteo", "nager_date", "railradar"):
+        assert key in body["providers"]
+        assert "last_success_at" in body["providers"][key]
 
 
 def test_health_endpoint_echoes_incoming_request_id() -> None:

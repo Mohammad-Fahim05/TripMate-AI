@@ -19,6 +19,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.agents.hotel_pricing import osm_baseline_nightly_rate
 from app.core.decimal_utils import quantize_inr
+from app.core.provider_health import acquire_outbound_slot, get_provider_health_registry
 from app.guardrails.input_guardrails import sanitize_external_place_text
 from app.models.entities import CachedCityCatalog, utc_now
 from app.schemas.catalog import (
@@ -37,7 +38,12 @@ logger = logging.getLogger("tripmate.place_provider")
 
 NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
 OVERPASS_INTERPRETER_URL = "https://overpass-api.de/api/interpreter"
-OSM_USER_AGENT = "TripMateAI/1.0 (contact@tripmateai.com)"
+OVERPASS_MIRROR_URL = "https://overpass.kumi.systems/api/interpreter"
+OVERPASS_ENDPOINTS: tuple[str, ...] = (OVERPASS_INTERPRETER_URL, OVERPASS_MIRROR_URL)
+OSM_USER_AGENT = (
+    "TripMateAI/1.0 (India Trip Planner; +https://github.com/Mohammad-Fahim05/TripMate-AI; "
+    "contact@tripmateai.com)"
+)
 DEFAULT_OPERATING_HOURS = (9, 18)
 
 # Fallback coordinates ONLY used for known Indian destinations when live OSM times out.
@@ -526,18 +532,19 @@ class PlaceProvider:
         client = self._http_client or httpx.Client(timeout=15.0)
         try:
             self._wait_for_nominatim_slot()
-            nom_resp = client.get(
-                NOMINATIM_SEARCH_URL,
-                params={
-                    "q": city_query,
-                    "countrycodes": "in",
-                    "format": "json",
-                    "limit": "1",
-                    "addressdetails": "1",
-                },
-                headers={"User-Agent": OSM_USER_AGENT},
-                timeout=10.0,
-            )
+            with acquire_outbound_slot():
+                nom_resp = client.get(
+                    NOMINATIM_SEARCH_URL,
+                    params={
+                        "q": city_query,
+                        "countrycodes": "in",
+                        "format": "json",
+                        "limit": "1",
+                        "addressdetails": "1",
+                    },
+                    headers={"User-Agent": OSM_USER_AGENT},
+                    timeout=10.0,
+                )
             nom_resp.raise_for_status()
             nom_results = nom_resp.json()
             if not isinstance(nom_results, list) or not nom_results:
@@ -584,7 +591,7 @@ class PlaceProvider:
             hotel_filter = '~"^(hotel|guest_house|hostel|resort)$"'
             around = f"(around:15000,{lat},{lng})"
             overpass_query = (
-                "[out:json][timeout:15];\n"
+                "[out:json][timeout:25];\n"
                 "(\n"
                 f'  node["tourism"{attr_filter}]["name"]{around};\n'
                 f'  way["tourism"{attr_filter}]["name"]{around};\n'
@@ -594,22 +601,56 @@ class PlaceProvider:
                 "out center 80;"
             )
             elements: list[dict[str, Any]] = []
-            try:
-                ov_resp = client.post(
-                    OVERPASS_INTERPRETER_URL,
-                    data={"data": overpass_query},
-                    headers={"User-Agent": OSM_USER_AGENT},
-                    timeout=18.0,
-                )
-                ov_resp.raise_for_status()
-                ov_payload = ov_resp.json()
-                raw_elems = ov_payload.get("elements", [])
-                if isinstance(raw_elems, list):
-                    elements = [item for item in raw_elems if isinstance(item, dict)]
-            except (httpx.TimeoutException, httpx.HTTPError, ValueError) as exc:
+            health_registry = get_provider_health_registry()
+            overpass_ok = False
+            last_overpass_exc: Exception | None = None
+            for idx, endpoint_url in enumerate(OVERPASS_ENDPOINTS):
+                try:
+                    with acquire_outbound_slot():
+                        ov_resp = client.post(
+                            endpoint_url,
+                            data={"data": overpass_query},
+                            headers={"User-Agent": OSM_USER_AGENT},
+                            timeout=25.0,
+                        )
+                    if ov_resp.status_code == 429 or ov_resp.status_code >= 500:
+                        raise httpx.HTTPStatusError(
+                            f"Overpass HTTP {ov_resp.status_code}",
+                            request=ov_resp.request,
+                            response=ov_resp,
+                        )
+                    ov_resp.raise_for_status()
+                    ov_payload = ov_resp.json()
+                    raw_elems = ov_payload.get("elements", [])
+                    if isinstance(raw_elems, list):
+                        elements = [item for item in raw_elems if isinstance(item, dict)]
+                    overpass_ok = True
+                    health_registry.record_success("nominatim_overpass")
+                    break
+                except (httpx.TimeoutException, httpx.HTTPError, ValueError) as exc:
+                    last_overpass_exc = exc
+                    if idx + 1 < len(OVERPASS_ENDPOINTS):
+                        logger.warning(
+                            "overpass_mirror_failover",
+                            extra={
+                                "extra_fields": {
+                                    "city_slug": city_slug,
+                                    "failed_endpoint": endpoint_url,
+                                    "reason": str(exc),
+                                }
+                            },
+                        )
+
+            if not overpass_ok and last_overpass_exc is not None:
+                health_registry.record_error("nominatim_overpass", str(last_overpass_exc))
                 logger.warning(
                     "overpass_fallback_city_center",
-                    extra={"extra_fields": {"city_slug": city_slug, "reason": str(exc)}},
+                    extra={
+                        "extra_fields": {
+                            "city_slug": city_slug,
+                            "reason": str(last_overpass_exc),
+                        }
+                    },
                 )
 
             return resolved_name, resolved_state, lat, lng, elements
@@ -703,6 +744,7 @@ class PlaceProvider:
         except CityNotFoundError:
             raise
         except (httpx.TimeoutException, httpx.HTTPError, ValueError) as exc:
+            get_provider_health_registry().record_error("nominatim_overpass", str(exc))
             logger.warning(
                 "osm_network_fallback",
                 extra={"extra_fields": {"city": cleaned, "reason": str(exc)}},
@@ -782,10 +824,21 @@ def build_dynamic_catalog(
     attractions = list(base_catalog.attractions)
     seen_attr_ids = {a.record_id for a in attractions}
 
+    notices: list[str] = list(base_catalog.data_notices)
     for item in resolved_cities:
         if item.city.city_id not in seen_city_ids:
             cities.append(item.city)
             seen_city_ids.add(item.city.city_id)
+        if item.source == "fallback":
+            fb_notice = (
+                "Live attraction data temporarily unavailable — showing verified catalog fallback."
+            )
+            if fb_notice not in notices:
+                notices.append(fb_notice)
+        elif item.source in {"osm", "cache"}:
+            osm_notice = "Live OSM venues included; opening hours unconfirmed."
+            if osm_notice not in notices:
+                notices.append(osm_notice)
         for h in item.hotels:
             if h.record_id not in seen_hotel_ids:
                 hotels.append(h)
@@ -802,4 +855,5 @@ def build_dynamic_catalog(
         routes=base_catalog.routes,
         transport_options=base_catalog.transport_options,
         cost_assumptions=base_catalog.cost_assumptions,
+        data_notices=tuple(notices),
     )

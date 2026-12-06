@@ -15,6 +15,7 @@ from app.core.decimal_utils import ceil_div, quantize_inr
 from app.schemas.catalog import Provenance
 from app.schemas.trip import ProvenanceKind
 from app.services.catalog_service import TripCatalog
+from app.services.railradar_provider import RailRadarProvider
 
 FLIGHT_MIN_DISTANCE_KM = Decimal("250")
 MEDIUM_DISTANCE_MAX_KM = Decimal("800")
@@ -166,6 +167,8 @@ class TransportOption(BaseModel):
     schedule_provenance: Provenance
     fare_provenance: Provenance
     provenance_kind: ProvenanceKind = "ASSUMPTION_ENVELOPE"
+    distance_source: Literal["osrm", "haversine_1.25_fallback"] = "osrm"
+    distance_is_approximate: bool = False
     calculation_note: str = ""
     source_note: str
     rationale: str = ""
@@ -192,9 +195,11 @@ class LocalTransportProvider:
         *,
         distance_provider: DistanceProvider | None = None,
         rates_card: RatesCard | None = None,
+        railradar_provider: RailRadarProvider | None = None,
     ) -> None:
         self.distance_provider = distance_provider or DistanceProvider()
         self.rates_card = rates_card
+        self.railradar_provider = railradar_provider
 
     def get_options(
         self,
@@ -219,13 +224,18 @@ class LocalTransportProvider:
             dest_lng=dest_city.longitude,
         )
         distance_km = dist_res.distance_km
-        source_tag = "OSRM" if dist_res.distance_source == "osrm" else "Haversine x1.25"
-        km_display = f"~{int(round(float(distance_km)))} km via {source_tag}"
+        distance_is_approximate = dist_res.is_approximate
+        if dist_res.distance_source == "osrm":
+            km_display = f"~{int(round(float(distance_km)))} km via OSRM"
+        else:
+            km_display = (
+                f"~{int(round(float(distance_km)))} km (approx. road distance via Haversine x1.25)"
+            )
         pax = Decimal(num_travelers)
 
         options: list[TransportOption] = []
 
-        # 1. Train (3AC point estimate; SL to 2AC range; 65 km/h)
+        # 1. Train (3AC point estimate; SL to 2AC range; optional RailRadar live schedule)
         tr = rates.train
         train_one_sl = max(tr.min_base_fare_inr, quantize_inr(distance_km * tr.sl_per_km_inr))
         train_one_3ac = max(
@@ -236,11 +246,35 @@ class LocalTransportProvider:
         )
         train_one_group = quantize_inr(train_one_3ac * pax)
         train_dur = max(45, int(round((float(distance_km) / tr.speed_kmph) * 60.0)))
+        rail_live = (
+            self.railradar_provider.get_fastest_train(
+                origin_city_id=origin_city_id,
+                destination_city_id=destination_city_id,
+                origin_name=origin_city.name,
+                destination_name=dest_city.name,
+            )
+            if self.railradar_provider is not None
+            else None
+        )
+        if rail_live is not None:
+            train_dur = rail_live.duration_minutes
+            train_label = f"{rail_live.train_name} ({rail_live.train_number}) · 3AC ({km_display})"
+            train_schedule_prov: Provenance = "LIVE"
+            train_source_note = (
+                f"RailRadar {rail_live.source} schedule ({rail_live.train_number}) + "
+                f"{rates.reviewed_label} · {km_display} · 3AC class rate (SL–2AC range)"
+            )
+        else:
+            train_label = f"Intercity Express Train · 3AC ({km_display})"
+            train_schedule_prov = "ESTIMATE"
+            train_source_note = (
+                f"{rates.reviewed_label} · {km_display} · 3AC class rate (SL–2AC range)"
+            )
         options.append(
             TransportOption(
                 record_id=f"rate_train_3ac_{origin_city_id}_{destination_city_id}",
                 mode="train",
-                label=f"Intercity Express Train · 3AC ({km_display})",
+                label=train_label,
                 origin_city_id=origin_city_id,
                 destination_city_id=destination_city_id,
                 duration_minutes=train_dur,
@@ -248,16 +282,16 @@ class LocalTransportProvider:
                 round_trip_group_fare_inr=quantize_inr(train_one_group * Decimal("2")),
                 min_round_trip_inr=quantize_inr(train_one_sl * pax * Decimal("2")),
                 max_round_trip_inr=quantize_inr(train_one_2ac * pax * Decimal("2")),
-                schedule_provenance="ESTIMATE",
+                schedule_provenance=train_schedule_prov,
                 fare_provenance="ESTIMATE",
                 provenance_kind="RULE_BASED_ESTIMATE",
+                distance_source=dist_res.distance_source,
+                distance_is_approximate=distance_is_approximate,
                 calculation_note=(
                     f"Rail 3AC slab (~{int(round(float(distance_km)))} km × "
                     f"₹{tr.three_ac_per_km_inr}/km × {num_travelers} traveler(s) × 2 legs)"
                 ),
-                source_note=(
-                    f"{rates.reviewed_label} · {km_display} · 3AC class rate (SL–2AC range)"
-                ),
+                source_note=train_source_note,
                 rationale=(
                     f"{km_display} · 3AC class rate (₹{tr.three_ac_per_km_inr}/km, "
                     f"SL ₹{tr.sl_per_km_inr}–2AC ₹{tr.two_ac_per_km_inr}/km)"
@@ -290,6 +324,8 @@ class LocalTransportProvider:
                 schedule_provenance="ESTIMATE",
                 fare_provenance="ESTIMATE",
                 provenance_kind="ASSUMPTION_ENVELOPE",
+                distance_source=dist_res.distance_source,
+                distance_is_approximate=distance_is_approximate,
                 calculation_note=(
                     f"Road bus envelope (~{int(round(float(distance_km)))} km × "
                     f"₹{bs.ac_sleeper_volvo_per_km_inr}/km AC Volvo × "
@@ -334,6 +370,8 @@ class LocalTransportProvider:
                 schedule_provenance="ESTIMATE",
                 fare_provenance="ESTIMATE",
                 provenance_kind="ASSUMPTION_ENVELOPE",
+                distance_source=dist_res.distance_source,
+                distance_is_approximate=distance_is_approximate,
                 calculation_note=(
                     f"Road cab envelope (~{int(round(float(distance_km)))} km × "
                     f"(₹{cb.hatchback_sedan_per_km_inr}+₹{cb.toll_per_km_inr}/km toll) × "
@@ -384,6 +422,8 @@ class LocalTransportProvider:
                     schedule_provenance="ESTIMATE",
                     fare_provenance="ESTIMATE",
                     provenance_kind="ASSUMPTION_ENVELOPE",
+                    distance_source=dist_res.distance_source,
+                    distance_is_approximate=distance_is_approximate,
                     calculation_note=(
                         f"Domestic airfare envelope ({band_name}) × "
                         f"{num_travelers} traveler(s) round-trip"
@@ -407,13 +447,23 @@ def build_transport_provider(
     *,
     session_factory: Any = None,
 ) -> TransportProvider:
-    """Construct formula-driven transport provider wired to DistanceProvider & data/rates.json."""
+    """Construct transport provider wired to DistanceProvider & optional RailRadar."""
+    allow_live = settings.data_mode == "live"
+    railradar = (
+        RailRadarProvider(
+            api_key=settings.railradar_api_key,
+            session_factory=session_factory,
+        )
+        if allow_live and (settings.railradar_api_key or "").strip()
+        else None
+    )
     return LocalTransportProvider(
         distance_provider=DistanceProvider(
             session_factory=session_factory,
-            allow_live_network=(settings.data_mode == "live"),
+            allow_live_network=allow_live,
         ),
         rates_card=load_rates_card(),
+        railradar_provider=railradar,
     )
 
 

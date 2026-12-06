@@ -562,6 +562,21 @@ def build_trip_graph(
             "budget": budget_summary.provenance,
         }
 
+        data_notices: list[str] = list(catalog.data_notices)
+        has_osm_unconfirmed = hotel_plan.provenance == "OSM_ESTIMATE" or any(
+            slot.provenance == "OSM_ESTIMATE"
+            for day in itinerary_plan.days
+            for slot in day.slots
+        )
+        if has_osm_unconfirmed:
+            osm_msg = "Live OSM venues included; opening hours unconfirmed."
+            if osm_msg not in data_notices:
+                data_notices.append(osm_msg)
+        if transport_plan.option.distance_is_approximate:
+            approx_msg = "Route distance uses approximate road distance (Haversine ×1.25 fallback)."
+            if approx_msg not in data_notices:
+                data_notices.append(approx_msg)
+
         hotel_candidates_models = [
             HotelRecord.model_validate(h) for h in state.get("hotel_candidates", [])
         ]
@@ -600,6 +615,7 @@ def build_trip_graph(
             highlights=highlights,
             travel_tips=tips,
             warnings=all_warnings,
+            data_notices=data_notices,
             provenance_summary=provenance_summary,
         )
 

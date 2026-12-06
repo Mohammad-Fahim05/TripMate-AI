@@ -250,4 +250,5 @@ class FinalTripPlanPayload(BaseModel):
     highlights: list[str]
     travel_tips: list[str]
     warnings: list[str]
+    data_notices: list[str] = Field(default_factory=list)
     provenance_summary: dict[str, Provenance]

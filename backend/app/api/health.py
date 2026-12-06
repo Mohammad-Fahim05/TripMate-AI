@@ -5,7 +5,8 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, Request
 
 from app.core.config import Settings, get_settings
-from app.schemas.health import HealthResponse
+from app.core.provider_health import get_provider_health_registry
+from app.schemas.health import HealthResponse, ProviderHealthStatus
 
 router = APIRouter(prefix="/api/v1", tags=["health"])
 
@@ -15,8 +16,13 @@ def health_check(
     request: Request,
     settings: Settings = Depends(get_settings),  # noqa: B008
 ) -> HealthResponse:
-    """Return service status and runtime configuration summary."""
+    """Return service status, runtime modes, and external provider timestamps."""
     request_id = getattr(request.state, "request_id", None)
+    raw_providers = get_provider_health_registry().snapshot()
+    providers = {
+        key: ProviderHealthStatus.model_validate(payload)
+        for key, payload in raw_providers.items()
+    }
     return HealthResponse(
         status="ok",
         app_name=settings.app_name,
@@ -25,6 +31,7 @@ def health_check(
         data_mode=settings.data_mode,
         default_currency=settings.default_currency,
         llm_provider=settings.llm_provider,
+        providers=providers,
         request_id=request_id if isinstance(request_id, str) else None,
         timestamp_utc=datetime.now(UTC),
     )

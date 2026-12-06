@@ -29,6 +29,7 @@ class TripCatalog:
     routes: tuple[RouteRecord, ...]
     transport_options: TransportOptionsDataset
     cost_assumptions: CostAssumptionsDataset
+    data_notices: tuple[str, ...] = ()
 
     @property
     def cities_by_id(self) -> dict[str, CityRecord]:
