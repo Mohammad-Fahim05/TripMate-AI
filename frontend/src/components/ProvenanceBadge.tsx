@@ -3,21 +3,24 @@ import { useState } from "react";
 import type { Provenance, ProvenanceKind } from "../types/trip";
 
 const KIND_LABELS: Record<ProvenanceKind, string> = {
-  RULE_BASED_ESTIMATE: "Rule-based estimate",
-  ASSUMPTION_ENVELOPE: "Assumption envelope",
-  UNKNOWN: "Not published",
+  LIVE_API: "Live API",
+  CACHED_API: "Cached API",
+  COMPUTED: "Computed",
+  UNAVAILABLE: "Unavailable",
 };
 
 const KIND_STYLES: Record<ProvenanceKind, string> = {
-  RULE_BASED_ESTIMATE: "border-[#EEC41E]/80 bg-[#EEC41E]/15 text-[#8A6D05]",
-  ASSUMPTION_ENVELOPE: "border-slate-300 bg-slate-100 text-[#38424D]",
-  UNKNOWN: "border-sky-300 bg-sky-50 text-sky-800",
+  LIVE_API: "border-emerald-600/30 bg-emerald-500/15 text-emerald-800",
+  CACHED_API: "border-[#EEC41E]/80 bg-[#EEC41E]/15 text-[#8A6D05]",
+  COMPUTED: "border-slate-300 bg-slate-100 text-[#38424D]",
+  UNAVAILABLE: "border-sky-300 bg-sky-50 text-sky-800",
 };
 
 const KIND_DEFAULT_NOTES: Record<ProvenanceKind, string> = {
-  RULE_BASED_ESTIMATE: "Calculated using published slab rates or curated tariff rules.",
-  ASSUMPTION_ENVELOPE: "Estimated range from seasonal/city tier bands or distance formulas.",
-  UNKNOWN: "Entry fee not published in OpenStreetMap; confirm current rate on-site.",
+  LIVE_API: "Retrieved directly from live travel or geo provider APIs.",
+  CACHED_API: "Served from SQLite API cache within active TTL window.",
+  COMPUTED: "Calculated deterministically with Python Decimal math from grounded inputs.",
+  UNAVAILABLE: "Price or fee not published by upstream provider; confirm on-site.",
 };
 
 interface ProvenanceKindBadgeProps {

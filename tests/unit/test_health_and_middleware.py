@@ -22,11 +22,14 @@ def test_health_endpoint_generates_request_id_and_returns_metadata() -> None:
     body = response.json()
     assert body["status"] == "ok"
     assert body["app_name"] == "TripMate AI"
-    assert body["data_mode"] == "catalog"
+    assert body["data_mode"] == "fixture"
     assert body["default_currency"] == "INR"
     assert body["llm_provider"] == "fake"
     assert body["request_id"] == request_id
-    for key in ("nominatim_overpass", "osrm", "open_meteo", "nager_date", "railradar"):
+    assert body["remaining_serpapi_quota"] == 240
+    assert body["serpapi_monthly_used"] == 0
+    assert body["serpapi_monthly_limit"] == 240
+    for key in ("gemini", "serpapi_flights", "serpapi_hotels", "geoapify", "open_meteo"):
         assert key in body["providers"]
         assert "last_success_at" in body["providers"][key]
 

@@ -1,11 +1,11 @@
-"""Cached Open-Meteo weather and Nager.Date Indian holiday adapters with silent fallback."""
+"""Cached Open-Meteo weather context adapter with silent fallback."""
 
 from __future__ import annotations
 
 import logging
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
@@ -16,7 +16,6 @@ from app.core.provider_health import acquire_outbound_slot, get_provider_health_
 logger = logging.getLogger("tripmate.context")
 
 OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
-NAGER_PUBLIC_HOLIDAYS_URL = "https://date.nager.at/api/v4/PublicHolidays/{year}/IN"
 
 RAINY_PRECIP_THRESHOLD = 60
 
@@ -54,6 +53,7 @@ class DailyWeatherForecast:
     temp_max_c: float | None = None
     temp_min_c: float | None = None
     precip_prob: int | None = None
+    condition: str = "Clear"
 
     @property
     def is_rainy(self) -> bool:
@@ -62,20 +62,11 @@ class DailyWeatherForecast:
 
 
 @dataclass(frozen=True)
-class PublicHolidayInfo:
-    """Indian national/public holiday returned by Nager.Date."""
-
-    holiday_date: date
-    name: str
-    local_name: str
-
-
-@dataclass(frozen=True)
 class DayContextBundle:
-    """Combined daily weather and holiday context keyed by calendar date."""
+    """Combined daily weather context keyed by calendar date."""
 
     weather_by_date: dict[date, DailyWeatherForecast]
-    holidays_by_date: dict[date, PublicHolidayInfo]
+    holidays_by_date: dict[date, Any] = field(default_factory=dict)
 
 
 class WeatherContextProvider:
@@ -198,101 +189,16 @@ def _parse_open_meteo_payload(payload: Any) -> dict[date, DailyWeatherForecast]:
     return out
 
 
-class HolidayContextProvider:
-    """Cached Nager.Date India public holiday adapter with short timeout and silent fallback."""
-
-    def __init__(
-        self,
-        *,
-        http_client: httpx.Client | None = None,
-        timeout_seconds: float = 2.5,
-        cache_ttl_seconds: int = 86400,
-        offline_mode: bool = False,
-    ) -> None:
-        self._http_client = http_client
-        self.timeout_seconds = timeout_seconds
-        self.cache_ttl_seconds = cache_ttl_seconds
-        self.offline_mode = offline_mode
-        self._cache: dict[int, tuple[float, dict[date, PublicHolidayInfo]]] = {}
-        self._lock = threading.Lock()
-
-    def get_holidays_for_year(self, year: int) -> dict[date, PublicHolidayInfo]:
-        """Fetch Indian public holidays for ``year``, returning {} silently on any error."""
-        if self.offline_mode and self._http_client is None:
-            return {}
-
-        now = time.monotonic()
-        with self._lock:
-            cached = self._cache.get(year)
-            if cached is not None and (now - cached[0]) < self.cache_ttl_seconds:
-                return dict(cached[1])
-
-        url = NAGER_PUBLIC_HOLIDAYS_URL.format(year=year)
-        parsed: dict[date, PublicHolidayInfo] = {}
-        try:
-            with acquire_outbound_slot():
-                if self._http_client is not None:
-                    resp = self._http_client.get(url, timeout=self.timeout_seconds)
-                else:
-                    with httpx.Client(timeout=self.timeout_seconds) as client:
-                        resp = client.get(url)
-            resp.raise_for_status()
-            payload = resp.json()
-            if isinstance(payload, list):
-                for item in payload:
-                    if not isinstance(item, dict):
-                        continue
-                    raw_dt = item.get("date")
-                    if not raw_dt:
-                        continue
-                    try:
-                        h_date = date.fromisoformat(str(raw_dt))
-                    except ValueError:
-                        continue
-                    name = str(item.get("name") or "").strip()
-                    local_name = str(item.get("localName") or name).strip()
-                    if name or local_name:
-                        parsed[h_date] = PublicHolidayInfo(
-                            holiday_date=h_date,
-                            name=name or local_name,
-                            local_name=local_name or name,
-                        )
-            get_provider_health_registry().record_success("nager_date")
-        except (httpx.HTTPError, httpx.TimeoutException, ValueError, TypeError, KeyError) as exc:
-            get_provider_health_registry().record_error("nager_date", str(exc))
-            logger.debug("nager_holiday_fallback", extra={"extra_fields": {"error": str(exc)}})
-            return {}
-
-        with self._lock:
-            self._cache[year] = (now, parsed)
-        return dict(parsed)
-
-    def get_holidays_for_range(
-        self, *, start_date: date, end_date: date
-    ) -> dict[date, PublicHolidayInfo]:
-        """Collect holidays across all calendar years spanned by ``[start_date, end_date]``."""
-        merged: dict[date, PublicHolidayInfo] = {}
-        for yr in range(start_date.year, end_date.year + 1):
-            for h_dt, info in self.get_holidays_for_year(yr).items():
-                if start_date <= h_dt <= end_date:
-                    merged[h_dt] = info
-        return merged
-
-
 class TripContextProvider:
-    """Unified wrapper fetching cached weather & holiday metadata without raising errors."""
+    """Unified wrapper fetching cached weather metadata without raising errors."""
 
     def __init__(
         self,
         *,
         weather_provider: WeatherContextProvider | None = None,
-        holiday_provider: HolidayContextProvider | None = None,
         offline_mode: bool = False,
     ) -> None:
         self.weather_provider = weather_provider or WeatherContextProvider(
-            offline_mode=offline_mode
-        )
-        self.holiday_provider = holiday_provider or HolidayContextProvider(
             offline_mode=offline_mode
         )
 
@@ -304,7 +210,7 @@ class TripContextProvider:
         start_date: date,
         end_date: date,
     ) -> DayContextBundle:
-        """Fetch daily weather and holidays across trip dates with safe fallbacks."""
+        """Fetch daily weather across trip dates with safe fallbacks."""
         weather_by_date: dict[date, DailyWeatherForecast] = {}
         if latitude is not None and longitude is not None:
             weather_by_date = self.weather_provider.get_forecast(
@@ -313,11 +219,7 @@ class TripContextProvider:
                 start_date=start_date,
                 end_date=end_date,
             )
-        holidays_by_date = self.holiday_provider.get_holidays_for_range(
-            start_date=start_date,
-            end_date=end_date,
-        )
         return DayContextBundle(
             weather_by_date=weather_by_date,
-            holidays_by_date=holidays_by_date,
+            holidays_by_date={},
         )

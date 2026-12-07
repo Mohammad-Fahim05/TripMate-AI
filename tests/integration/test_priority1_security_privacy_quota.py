@@ -52,7 +52,9 @@ def test_delete_current_session_enforces_csrf_cascades_all_tables_and_clears_coo
     tmp_path: Path,
 ) -> None:
     db_path = _prepare_migrated_db(tmp_path)
-    app = create_app(Settings(db_path=str(db_path), llm_provider="fake"))
+    app = create_app(
+        Settings(_env_file=None, db_path=str(db_path), llm_provider="fake", data_mode="fixture")  # type: ignore[call-arg]
+    )
 
     with TestClient(app) as client:
         session_id, csrf = _bootstrap_session(client)
@@ -158,6 +160,7 @@ def test_ip_rate_limiting_blocks_cookie_minting_bypass_and_nginx_forwards_header
             _env_file=None,  # type: ignore[call-arg]
             db_path=str(db_path),
             llm_provider="fake",
+            data_mode="fixture",
             rate_limit_requests=60,
             ip_rate_limit_requests=3,
             rate_limit_window_seconds=60,
@@ -223,8 +226,10 @@ def test_global_daily_token_cap_persists_in_sqlite_and_fails_over_with_warning(
     db_path = _prepare_migrated_db(tmp_path)
     app = create_app(
         Settings(
+            _env_file=None,  # type: ignore[call-arg]
             db_path=str(db_path),
             llm_provider="fake",
+            data_mode="fixture",
             max_daily_tokens=400,
         )
     )

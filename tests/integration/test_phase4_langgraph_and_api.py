@@ -1,4 +1,4 @@
-"""Integration tests for Phase 4 4-agent LangGraph + API vertical slice."""
+"""Integration tests for LangGraph + FastAPI vertical slice (structured form & NL prompt)."""
 
 from pathlib import Path
 
@@ -30,32 +30,29 @@ def _bootstrap_session(client: TestClient) -> tuple[str, str]:
     return str(body["session_id"]), str(body["csrf_token"])
 
 
-def test_vertical_slice_delhi_to_jaipur_persists_plan_events_and_checkpoint(
+def test_vertical_slice_arbitrary_city_and_nl_prompt_persists_plan_and_checkpoint(
     tmp_path: Path,
 ) -> None:
     db_path = _prepare_migrated_db(tmp_path)
-    app = create_app(Settings(db_path=str(db_path), llm_provider="fake"))
+    app = create_app(
+        Settings(_env_file=None, db_path=str(db_path), llm_provider="fake", data_mode="fixture")  # type: ignore[call-arg]
+    )
 
     with TestClient(app) as client_a, TestClient(app) as client_b:
         session_a, csrf_a = _bootstrap_session(client_a)
         _session_b, _csrf_b = _bootstrap_session(client_b)
 
-        dests = client_a.get("/api/v1/destinations")
-        assert dests.status_code == 200
-        assert len(dests.json()) == 8
-
+        # Structured submission using canonical aliases for an arbitrary non-curated city (Kochi)
         submit = client_a.post(
             "/api/v1/plans",
             json={
-                "origin_city": "Delhi",
-                "destination_city": "Jaipur",
+                "origin": "Delhi",
+                "destination": "Kochi",
                 "start_date": "2026-12-10",
                 "end_date": "2026-12-12",
-                "num_travelers": 2,
-                "total_budget_inr": "25000",
-                "stay_tier": "budget",
-                "transport_preference": "any",
-                "notes": "Heritage forts and palaces",
+                "passengers": 2,
+                "budget_inr": "35000",
+                "preferences": ["backwaters", "heritage"],
             },
             headers={"X-CSRF-Token": csrf_a},
         )
@@ -70,21 +67,40 @@ def test_vertical_slice_delhi_to_jaipur_persists_plan_events_and_checkpoint(
         assert len(job_data["events"]) == 4
         plan_id = str(job_data["plan_id"])
 
-        # Session A retrieves persisted plan
         plan_resp = client_a.get(f"/api/v1/plans/{plan_id}")
         assert plan_resp.status_code == 200
-        plan_data = plan_resp.json()
-        assert plan_data["plan"]["origin_city_name"] == "Delhi"
-        assert plan_data["plan"]["destination_city_name"] == "Jaipur"
-        assert plan_data["plan"]["budget_summary"]["currency"] == "INR"
-        assert len(plan_data["plan"]["itinerary"]["days"]) == 2
-        assert len(plan_data["events"]) == 4
+        plan_data = plan_resp.json()["plan"]
+        assert "Delhi" in plan_data["origin_city_name"]
+        assert plan_data["destination_city_name"] == "Kochi"
+        assert plan_data["budget_summary"]["currency"] == "INR"
+        assert len(plan_data["itinerary"]["days"]) == 2
+        assert plan_data["transport"]["option"]["booking_link"]
+        assert plan_data["hotel"]["tax_status"] in {"included", "excluded", "unknown"}
+        by_key = {
+            item["key"]: item for item in plan_data["budget_summary"]["breakdown"]["line_items"]
+        }
+        assert by_key["food"]["provenance_kind"] == "UNAVAILABLE"
+        assert by_key["local_transit"]["provenance_kind"] == "UNAVAILABLE"
 
         # Session B cannot read Session A's plan
         forbidden = client_b.get(f"/api/v1/plans/{plan_id}")
         assert forbidden.status_code == 403
 
-        # Verify SQLite persistence and LangGraph SqliteSaver checkpoint state
+        # Natural-language prompt submission works cleanly on POST /api/v1/plans
+        nl_submit = client_a.post(
+            "/api/v1/plans",
+            json={
+                "prompt": (
+                    "Plan a trip from Mumbai to Jodhpur from 2026-12-18 to 2026-12-20 "
+                    "for 2 passengers under 40000 INR with forts"
+                )
+            },
+            headers={"X-CSRF-Token": csrf_a},
+        )
+        assert nl_submit.status_code == 202
+        nl_job = client_a.get(f"/api/v1/jobs/{nl_submit.json()['job_id']}").json()
+        assert nl_job["status"] == "completed"
+
         with app.state.session_factory() as db:
             assert db.query(TripPlanModel).filter_by(id=plan_id, session_id=session_a).count() == 1
             assert db.query(AgentEventModel).filter_by(job_id=job_id).count() == 4
@@ -99,7 +115,9 @@ def test_plan_endpoint_rejects_insufficient_budget_and_non_travel_notes(
     tmp_path: Path,
 ) -> None:
     db_path = _prepare_migrated_db(tmp_path)
-    app = create_app(Settings(db_path=str(db_path), llm_provider="fake"))
+    app = create_app(
+        Settings(_env_file=None, db_path=str(db_path), llm_provider="fake", data_mode="fixture")  # type: ignore[call-arg]
+    )
 
     with TestClient(app) as client:
         _sid, csrf = _bootstrap_session(client)

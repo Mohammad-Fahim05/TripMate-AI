@@ -7,11 +7,12 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from app.agents.place_provider import CityNotFoundError, PlaceProvider
+from app.agents.place_provider import CityNotFoundError
 from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.guardrails.input_guardrails import InputGuardrailError, sanitize_and_validate_input
 from app.models.entities import AgentEventModel, PlanningJobModel, SessionModel, utc_now
+from app.schemas.catalog import TripCatalog
 from app.schemas.plans import (
     ApplyBudgetLeverRequest,
     BudgetOptionsResponse,
@@ -25,7 +26,6 @@ from app.schemas.plans import (
     TripPlanSummaryItem,
 )
 from app.services.budget_service import evaluate_budget
-from app.services.catalog_service import TripCatalog
 from app.services.planning_service import (
     apply_plan_budget_lever,
     build_plan_detail_response,
@@ -37,6 +37,11 @@ from app.services.planning_service import (
     switch_plan_transport,
     update_day_activities,
 )
+from app.services.provider_pipeline import (
+    build_gemini_provider,
+    resolve_city_catalog_via_geoapify,
+    resolve_trip_grounding,
+)
 from app.services.request_parser import RequestParseError, parse_trip_request
 from app.services.session_service import get_current_session, get_owned_plan
 
@@ -47,12 +52,25 @@ def _resolve_catalog(
     request: Request, *city_queries: str, raise_on_not_found: bool = False
 ) -> TripCatalog:
     base_catalog: TripCatalog = request.app.state.catalog
-    place_provider: PlaceProvider | None = getattr(request.app.state, "place_provider", None)
-    if place_provider is None:
+    if base_catalog.cities:
         return base_catalog
-    return place_provider.build_catalog_for_queries(
-        *city_queries, raise_on_not_found=raise_on_not_found
-    )
+    dest_query = city_queries[-1] if city_queries else ""
+    orig_query = city_queries[0] if len(city_queries) > 1 else None
+    if dest_query:
+        try:
+            settings: Settings = request.app.state.settings
+            return resolve_city_catalog_via_geoapify(
+                destination_query=dest_query,
+                origin_query=orig_query,
+                settings=settings,
+                session_factory=getattr(request.app.state, "session_factory", None),
+                geoapify_provider=getattr(request.app.state, "geoapify_provider", None),
+            )
+        except Exception:
+            if raise_on_not_found:
+                raise
+            return base_catalog
+    return base_catalog
 
 
 @router.get(
@@ -72,7 +90,7 @@ def list_plans(
     "",
     response_model=TripPlanCreateResponse,
     status_code=status.HTTP_202_ACCEPTED,
-    summary="Submit a trip planning request",
+    summary="Submit a trip planning request (structured form or natural-language prompt)",
 )
 def create_trip_plan(
     payload: TripPlanCreateRequest,
@@ -82,40 +100,48 @@ def create_trip_plan(
     current_session: SessionModel = Depends(get_current_session),  # noqa: B008
     settings: Settings = Depends(get_settings),  # noqa: B008
 ) -> TripPlanCreateResponse:
-    """Validate input, evaluate Decimal budget feasibility, and enqueue 4-agent LangGraph job."""
+    """Validate input, resolve SerpApi/Geoapify/Open-Meteo data, and enqueue job."""
     try:
-        catalog = _resolve_catalog(
-            request, payload.origin_city, payload.destination_city, raise_on_not_found=True
+        notes_text = " ".join(
+            part for part in (payload.prompt.strip(), payload.notes.strip()) if part
         )
-    except CityNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={"code": "city_not_found", "message": str(exc)},
-        ) from exc
-
-    try:
-        guardrail_res = sanitize_and_validate_input(payload.notes)
+        guardrail_res = sanitize_and_validate_input(notes_text)
     except InputGuardrailError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={"code": exc.code, "message": str(exc)},
         ) from exc
 
+    base_catalog: TripCatalog = request.app.state.catalog
     raw_dict: dict[str, Any] = {
+        "prompt": payload.prompt,
+        "origin": payload.origin,
         "origin_city": payload.origin_city,
+        "destination": payload.destination,
         "destination_city": payload.destination_city,
         "start_date": payload.start_date,
         "end_date": payload.end_date,
+        "passengers": payload.passengers,
         "num_travelers": payload.num_travelers,
+        "budget_inr": payload.budget_inr,
         "total_budget_inr": payload.total_budget_inr,
+        "preferences": payload.preferences,
         "stay_tier": payload.stay_tier,
         "transport_preference": payload.transport_preference,
         "allowed_modes": payload.allowed_modes,
         "pace": payload.pace,
         "continue_anyway": payload.continue_anyway,
+        "interests": payload.preferences,
     }
+    gemini_provider = getattr(request.app.state, "gemini_provider", None) or build_gemini_provider(
+        settings
+    )
     try:
-        profile = parse_trip_request(raw_dict, catalog)
+        profile = parse_trip_request(
+            raw_dict,
+            base_catalog if base_catalog.cities else None,
+            gemini_provider=gemini_provider,
+        )
     except RequestParseError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -127,10 +153,46 @@ def create_trip_plan(
             },
         ) from exc
 
+    try:
+        grounded = resolve_trip_grounding(
+            origin_query=profile.origin_city_name,
+            destination_query=profile.destination_city_name,
+            start_date=profile.start_date,
+            end_date=profile.end_date,
+            num_travelers=profile.num_travelers,
+            settings=settings,
+            session_factory=request.app.state.session_factory,
+            geoapify_provider=getattr(request.app.state, "geoapify_provider", None),
+            serpapi_provider=getattr(request.app.state, "serpapi_provider", None),
+            open_meteo_provider=getattr(request.app.state, "open_meteo_provider", None),
+        )
+    except CityNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "city_not_found", "message": str(exc)},
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "request_parse_error", "message": str(exc)},
+        ) from exc
+
+    origin_resolved = grounded.catalog.cities[0]
+    dest_resolved = grounded.catalog.cities[1]
+    profile = profile.model_copy(
+        update={
+            "origin_city_id": origin_resolved.city_id,
+            "origin_city_name": origin_resolved.name,
+            "destination_city_id": dest_resolved.city_id,
+            "destination_city_name": dest_resolved.name,
+        }
+    )
+
     preliminary = evaluate_budget(
         profile,
-        catalog,
+        grounded.catalog,
         transport_provider=getattr(request.app.state, "transport_provider", None),
+        transport_options=grounded.transport_options,
     )
     if not preliminary.can_proceed:
         raise HTTPException(
@@ -185,8 +247,9 @@ def create_trip_plan(
         sanitized_notes=guardrail_res.sanitized_text,
         settings=settings,
         session_factory=request.app.state.session_factory,
-        catalog=catalog,
+        catalog=grounded.catalog,
         transport_provider=request.app.state.transport_provider,
+        grounded_resources=grounded,
         checkpointer_manager=request.app.state.checkpointer_manager,
         fake_scenario=getattr(request.app.state, "fake_scenario", "valid"),
         daily_tracker=getattr(request.app.state, "daily_token_tracker", None),

@@ -6,7 +6,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.agents.scorer import ScoringPreset
 from app.schemas.catalog import Provenance
 from app.schemas.trip import BudgetSummary, ProvenanceKind, StayTier
 from app.services.transport_provider import TransportOption
@@ -83,7 +82,7 @@ class FinalProseOutput(BaseModel):
 
 
 class RankedTransportOption(BaseModel):
-    """Deterministically scored and ranked valid transport candidate."""
+    """Ranked valid flight transport candidate."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -91,12 +90,6 @@ class RankedTransportOption(BaseModel):
     option: TransportOption
     score: Decimal
     comparison_reason: str
-    total_score: Decimal = Decimal("0.00")
-    cost_score: Decimal = Decimal("0.00")
-    time_score: Decimal = Decimal("0.00")
-    comfort_score: Decimal = Decimal("0.00")
-    confidence_score: Decimal = Decimal("0.00")
-    preset_scores: dict[ScoringPreset, Decimal] = Field(default_factory=dict)
 
 
 class ValidatedTransportPlan(BaseModel):
@@ -132,10 +125,14 @@ class ValidatedHotelPlan(BaseModel):
     latitude: float
     longitude: float
     provenance: Provenance
-    provenance_kind: ProvenanceKind = "ASSUMPTION_ENVELOPE"
+    provenance_kind: ProvenanceKind = "COMPUTED"
     calculation_note: str = ""
     source_note: str
     rationale: str
+    rating: float | None = None
+    tax_status: Literal["included", "excluded", "unknown"] = "unknown"
+    booking_link: str = ""
+    retrieved_at: str = ""
 
 
 class HotelOptionSummary(BaseModel):
@@ -162,18 +159,16 @@ class HotelOptionSummary(BaseModel):
     latitude: float
     longitude: float
     provenance: Provenance
-    provenance_kind: ProvenanceKind = "ASSUMPTION_ENVELOPE"
+    provenance_kind: ProvenanceKind = "COMPUTED"
     calculation_note: str = ""
     source_note: str
     rationale: str
+    rating: float | None = None
+    tax_status: Literal["included", "excluded", "unknown"] = "unknown"
+    booking_link: str = ""
+    retrieved_at: str = ""
     is_selected: bool = False
     is_cheaper_alternative: bool = False
-    total_score: Decimal = Decimal("0.00")
-    cost_score: Decimal = Decimal("0.00")
-    time_score: Decimal = Decimal("0.00")
-    comfort_score: Decimal = Decimal("0.00")
-    confidence_score: Decimal = Decimal("0.00")
-    preset_scores: dict[ScoringPreset, Decimal] = Field(default_factory=dict)
 
 
 class ValidatedActivitySlot(BaseModel):
@@ -195,8 +190,9 @@ class ValidatedActivitySlot(BaseModel):
     latitude: float
     longitude: float
     provenance: Provenance
-    provenance_kind: ProvenanceKind = "RULE_BASED_ESTIMATE"
+    provenance_kind: ProvenanceKind = "COMPUTED"
     calculation_note: str = ""
+    opening_hours_text: str = "hours unverified"
     activity_note: str
     narrative: str = ""
     contextual_tip: str = ""
@@ -214,6 +210,7 @@ class ValidatedItineraryDay(BaseModel):
     temp_max_c: float | None = None
     temp_min_c: float | None = None
     precip_prob: int | None = None
+    weather_condition: str = ""
     holiday_name: str | None = None
     slots: list[ValidatedActivitySlot]
 

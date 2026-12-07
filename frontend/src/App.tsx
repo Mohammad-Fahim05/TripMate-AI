@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { DestinationsSection } from "./components/DestinationsSection";
 import { Footer } from "./components/Footer";
 import { JobProgressPanel } from "./components/JobProgressPanel";
 import { Navbar } from "./components/Navbar";
@@ -9,7 +8,6 @@ import { TripPlanResult } from "./components/TripPlanResult";
 import { TripPlannerForm } from "./components/TripPlannerForm";
 import {
   useDeleteCurrentSession,
-  useDestinations,
   useJobPolling,
   useSessionPlans,
   useSubmitTripPlan,
@@ -29,7 +27,6 @@ function AppShell() {
   const [deleteSuccessMessage, setDeleteSuccessMessage] = useState<string | null>(null);
   const resultRef = useRef<HTMLDivElement | null>(null);
 
-  const destinationsQuery = useDestinations();
   const sessionPlansQuery = useSessionPlans();
   const submitMutation = useSubmitTripPlan();
   const deleteSessionMutation = useDeleteCurrentSession();
@@ -80,14 +77,6 @@ function AppShell() {
     });
   }
 
-  function handleSelectDestination(cityName: string) {
-    setDestinationCity(cityName);
-    const plannerEl = document.getElementById("planner");
-    if (plannerEl && typeof plannerEl.scrollIntoView === "function") {
-      plannerEl.scrollIntoView({ behavior: "smooth" });
-    }
-  }
-
   function handleRestorePlan(planId: string) {
     setActiveJobId(null);
     setSelectedPlanId(planId);
@@ -132,13 +121,12 @@ function AppShell() {
               <span className="text-[#EEC41E]">Budget-Checked</span> India Trip in Minutes
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-slate-100 sm:text-base">
-              Curated routes, transparent INR estimates, and day-by-day itineraries tailored to
-              your pace.
+              Real flight &amp; hotel quotes, Geoapify attractions, and Open-Meteo weather with
+              honest INR totals.
             </p>
           </div>
 
           <TripPlannerForm
-            destinations={destinationsQuery.data ?? []}
             destinationCity={destinationCity}
             onDestinationCityChange={setDestinationCity}
             isSubmitting={submitMutation.isPending}
@@ -169,12 +157,6 @@ function AppShell() {
           </section>
         ) : null}
       </div>
-
-      <DestinationsSection
-        destinations={destinationsQuery.data ?? []}
-        selectedDestination={destinationCity}
-        onSelectDestination={handleSelectDestination}
-      />
 
       <Footer />
 

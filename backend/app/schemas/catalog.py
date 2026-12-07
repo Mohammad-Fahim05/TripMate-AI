@@ -1,5 +1,7 @@
-"""Pydantic v2 schemas for offline JSON catalogs under data/."""
+"""Pydantic v2 schemas and runtime container for TripMate AI travel entities."""
 
+import math
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Literal
@@ -7,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Provenance = Literal["LIVE", "ESTIMATE", "DEMO", "VERIFIED", "OSM_ESTIMATE"]
+ProvenanceKind = Literal["LIVE_API", "CACHED_API", "COMPUTED", "UNAVAILABLE"]
 
 # Approximate bounding box covering mainland India & island territories
 INDIA_MIN_LAT = 6.0
@@ -23,18 +26,14 @@ def _validate_non_empty(value: str, field_name: str) -> str:
 
 
 def _validate_india_lat(lat: float) -> float:
-    if not (INDIA_MIN_LAT <= lat <= INDIA_MAX_LAT):
-        raise ValueError(
-            f"latitude {lat} is outside India bounds [{INDIA_MIN_LAT}, {INDIA_MAX_LAT}]"
-        )
+    if not (-90.0 <= lat <= 90.0) or not math.isfinite(lat):
+        raise ValueError(f"latitude {lat} is outside valid bounds [-90.0, 90.0]")
     return lat
 
 
 def _validate_india_lon(lon: float) -> float:
-    if not (INDIA_MIN_LON <= lon <= INDIA_MAX_LON):
-        raise ValueError(
-            f"longitude {lon} is outside India bounds [{INDIA_MIN_LON}, {INDIA_MAX_LON}]"
-        )
+    if not (-180.0 <= lon <= 180.0) or not math.isfinite(lon):
+        raise ValueError(f"longitude {lon} is outside valid bounds [-180.0, 180.0]")
     return lon
 
 
@@ -107,6 +106,11 @@ class HotelRecord(ProvenancedRecord):
     latitude: float
     longitude: float
     amenities: list[str] = Field(default_factory=list)
+    rating: float | None = None
+    tax_status: Literal["included", "excluded", "unknown"] = "unknown"
+    booking_link: str = ""
+    retrieved_at: str = ""
+    provenance_kind: ProvenanceKind = "UNAVAILABLE"
 
     @field_validator("record_id", "city_id", "name", "neighborhood")
     @classmethod
@@ -142,6 +146,8 @@ class AttractionRecord(ProvenancedRecord):
     currency: Literal["INR"] = "INR"
     typical_duration_hours: Decimal
     closed_days: list[str] = Field(default_factory=list)
+    opening_hours_text: str = "hours unverified"
+    provenance_kind: ProvenanceKind = "UNAVAILABLE"
     latitude: float
     longitude: float
 
@@ -181,7 +187,7 @@ class RouteRecord(ProvenancedRecord):
     destination_city_id: str
     distance_km: Decimal
     duration_minutes: int = Field(gt=0)
-    distance_source: Literal["osrm", "haversine_1.3_fallback"]
+    distance_source: Literal["geoapify", "osrm", "haversine_1.3_fallback"]
 
     @field_validator("route_id", "origin_city_id", "destination_city_id")
     @classmethod
@@ -399,3 +405,81 @@ class CostAssumptionsDataset(ProvenancedRecord):
             source_note=self.source_note,
             last_reviewed=self.last_reviewed,
         )
+
+
+def _great_circle_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    radius_km = 6371.0
+    d_lat = math.radians(lat2 - lat1)
+    d_lon = math.radians(lon2 - lon1)
+    a = (
+        math.sin(d_lat / 2) ** 2
+        + math.cos(math.radians(lat1))
+        * math.cos(math.radians(lat2))
+        * math.sin(d_lon / 2) ** 2
+    )
+    return 2.0 * radius_km * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+
+
+@dataclass(frozen=True)
+class TripCatalog:
+    """In-memory runtime container populated dynamically from live/fixture API providers."""
+
+    cities: tuple[CityRecord, ...] = ()
+    hotels: tuple[HotelRecord, ...] = ()
+    attractions: tuple[AttractionRecord, ...] = ()
+    routes: tuple[RouteRecord, ...] = ()
+    transport_options: TransportOptionsDataset | None = None
+    cost_assumptions: CostAssumptionsDataset | None = None
+    data_notices: tuple[str, ...] = ()
+
+    @property
+    def cities_by_id(self) -> dict[str, CityRecord]:
+        return {city.city_id: city for city in self.cities}
+
+    @property
+    def cities_by_name_lower(self) -> dict[str, CityRecord]:
+        return {city.name.lower(): city for city in self.cities}
+
+    def resolve_city(self, raw_name: str) -> CityRecord | None:
+        cleaned = raw_name.strip().lower()
+        if cleaned in self.cities_by_id:
+            return self.cities_by_id[cleaned]
+        return self.cities_by_name_lower.get(cleaned)
+
+    def get_route(self, origin_city_id: str, destination_city_id: str) -> RouteRecord | None:
+        for route in self.routes:
+            if (
+                route.origin_city_id == origin_city_id
+                and route.destination_city_id == destination_city_id
+            ):
+                return route
+
+        origin_city = self.cities_by_id.get(origin_city_id)
+        dest_city = self.cities_by_id.get(destination_city_id)
+        if origin_city is None or dest_city is None or origin_city_id == destination_city_id:
+            return None
+
+        raw_km = _great_circle_km(
+            origin_city.latitude,
+            origin_city.longitude,
+            dest_city.latitude,
+            dest_city.longitude,
+        )
+        road_km = max(Decimal("20.0"), Decimal(str(round(raw_km, 1))))
+        duration_min = max(45, int(round((float(road_km) / 600.0) * 60)) + 90)
+        return RouteRecord(
+            route_id=f"dyn_route_{origin_city_id}_{destination_city_id}",
+            origin_city_id=origin_city_id,
+            destination_city_id=destination_city_id,
+            distance_km=road_km,
+            duration_minutes=duration_min,
+            distance_source="geoapify",
+            provenance="ESTIMATE",
+            source_note="Great-circle distance envelope pending Geoapify/flight enrichment",
+            last_reviewed=date.today(),
+        )
+
+
+def empty_runtime_catalog() -> TripCatalog:
+    """Create an empty runtime catalog with zero hardcoded city, hotel, or fare assumptions."""
+    return TripCatalog()

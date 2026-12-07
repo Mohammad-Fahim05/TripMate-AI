@@ -49,7 +49,6 @@ class Settings(BaseSettings):
     )
 
     db_path: str = "./storage/tripmate.db"
-    data_dir: str | None = None
 
     session_cookie_name: str = "tripmate_session"
     csrf_cookie_name: str = "tripmate_csrf"
@@ -64,13 +63,16 @@ class Settings(BaseSettings):
     ip_rate_limit_requests: int | None = None
     rate_limit_window_seconds: int = 60
 
-    data_mode: Literal["live", "catalog"] = "catalog"
+    data_mode: Literal["live", "fixture"] = "fixture"
     default_currency: Literal["INR"] = "INR"
 
-    llm_provider: Literal["fake", "gemini"] = "fake"
-    llm_model: str = ""
-    llm_api_key: str = ""
-    railradar_api_key: str | None = None
+    llm_provider: Literal["gemini", "fake"] = "fake"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
+    serpapi_api_key: str = ""
+    geoapify_api_key: str = ""
+    open_meteo_base_url: str = "https://api.open-meteo.com/v1/forecast"
+    travelpayouts_token: str | None = None
     max_llm_calls_per_job: int = 12
     max_tokens_per_job: int = 16_000
     max_daily_tokens: int = 500_000
@@ -81,12 +83,9 @@ class Settings(BaseSettings):
     @field_validator("data_mode", mode="before")
     @classmethod
     def normalize_data_mode(cls, value: object) -> object:
-        """Accept legacy 'offline_json' alias while canonicalizing to 'live' or 'catalog'."""
+        """Normalize DATA_MODE cleanly to 'live' or 'fixture'."""
         if isinstance(value, str):
-            cleaned = value.strip().lower()
-            if cleaned == "offline_json":
-                return "catalog"
-            return cleaned
+            return value.strip().lower()
         return value
 
     @model_validator(mode="after")

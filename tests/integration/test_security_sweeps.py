@@ -32,7 +32,15 @@ def _bootstrap(client: TestClient) -> str:
 
 def test_every_mutating_route_rejects_missing_csrf_with_403(tmp_path: Path) -> None:
     db_path = _prepare_db(tmp_path)
-    app = create_app(Settings(db_path=str(db_path), llm_provider="fake", rate_limit_requests=200))
+    app = create_app(
+        Settings(
+            _env_file=None,  # type: ignore[call-arg]
+            db_path=str(db_path),
+            llm_provider="fake",
+            data_mode="fixture",
+            rate_limit_requests=200,
+        )
+    )
 
     openapi_paths = app.openapi()["paths"]
     mutating_endpoints: list[tuple[str, str]] = [
@@ -77,7 +85,15 @@ def test_every_mutating_route_rejects_missing_csrf_with_403(tmp_path: Path) -> N
 
 def test_cross_session_ownership_isolation_across_all_plan_endpoints(tmp_path: Path) -> None:
     db_path = _prepare_db(tmp_path)
-    app = create_app(Settings(db_path=str(db_path), llm_provider="fake", rate_limit_requests=200))
+    app = create_app(
+        Settings(
+            _env_file=None,  # type: ignore[call-arg]
+            db_path=str(db_path),
+            llm_provider="fake",
+            data_mode="fixture",
+            rate_limit_requests=200,
+        )
+    )
 
     with TestClient(app) as owner, TestClient(app) as intruder:
         csrf_a = _bootstrap(owner)

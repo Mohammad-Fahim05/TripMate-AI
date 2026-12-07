@@ -8,13 +8,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.core.decimal_utils import quantize_inr, to_decimal
 from app.schemas.catalog import Provenance
+from app.schemas.catalog import ProvenanceKind as ProvenanceKind
 
 StayTier = Literal["budget", "midrange", "comfort"]
-TransportMode = Literal["train", "bus", "cab", "flight"]
-TransportPreference = Literal["any", "train", "bus", "cab", "flight"]
+TransportMode = Literal["flight"]
+TransportPreference = Literal["any", "flight"]
 TravelPace = Literal["relaxed", "balanced", "packed"]
 FeasibilityStatus = Literal["feasible", "tight", "insufficient"]
-ProvenanceKind = Literal["RULE_BASED_ESTIMATE", "ASSUMPTION_ENVELOPE", "UNKNOWN"]
 
 
 class TripProfile(BaseModel):
@@ -40,16 +40,8 @@ class TripProfile(BaseModel):
 
     @property
     def effective_allowed_modes(self) -> set[TransportMode]:
-        """Return effective allowed modes honoring explicit subset or preference."""
-        if self.allowed_modes:
-            if self.transport_preference != "any":
-                narrowed = {m for m in self.allowed_modes if m == self.transport_preference}
-                if narrowed:
-                    return narrowed
-            return set(self.allowed_modes)
-        if self.transport_preference != "any":
-            return {self.transport_preference}
-        return {"train", "bus", "cab", "flight"}
+        """Return effective allowed inter-city modes (flights only)."""
+        return {"flight"}
 
     @field_validator("total_budget_inr", mode="before")
     @classmethod
@@ -81,15 +73,18 @@ class TripProfile(BaseModel):
 
 
 class CostLineItem(BaseModel):
-    """Single cost line item with transparency provenance kind and formula note."""
+    """Single cost line item with explicit live/cached provenance and tax status."""
 
     model_config = ConfigDict(extra="forbid")
 
     key: str
     label: str
-    amount_inr: Decimal
+    amount: Decimal | None = None
     provenance_kind: ProvenanceKind
-    calculation_note: str
+    calculation_note: str = ""
+    source: str | None = None
+    retrieved_at: str | None = None
+    tax_status: Literal["included", "excluded", "unknown"] = "unknown"
 
 
 class BudgetBreakdown(BaseModel):

@@ -48,9 +48,6 @@ export function Navbar({ savedPlanCount, hasActivePlan, onOpenHistory }: NavbarP
           <a href="#planner" className={navLinkClass}>
             Plan Trip
           </a>
-          <a href="#destinations" className={navLinkClass}>
-            Destinations
-          </a>
         </nav>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">

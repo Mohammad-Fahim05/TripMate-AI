@@ -14,7 +14,6 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 
 from app.agents.llm_provider import LLMClient
-from app.agents.scorer import score_transport_options
 from app.guardrails.input_guardrails import LLMCallBudget, sanitize_external_place_text
 from app.guardrails.output_verification import (
     build_hotel_options_list,
@@ -38,10 +37,9 @@ from app.schemas.agents import (
     ValidatedItineraryPlan,
     ValidatedTransportPlan,
 )
-from app.schemas.catalog import AttractionRecord, HotelRecord, Provenance
+from app.schemas.catalog import AttractionRecord, HotelRecord, Provenance, TripCatalog
 from app.schemas.trip import BudgetSummary, TripProfile
 from app.services.budget_service import build_budget_summary
-from app.services.catalog_service import TripCatalog
 from app.services.context_providers import DayContextBundle, TripContextProvider
 from app.services.transport_provider import (
     TransportOption,
@@ -86,7 +84,7 @@ def compute_final_budget_summary(
 ) -> BudgetSummary:
     """Recompute deterministic Decimal BudgetSummary from grounded agent selections."""
     has_unknown_entry = any(
-        slot.provenance_kind == "UNKNOWN"
+        slot.provenance_kind == "UNAVAILABLE"
         for day in itinerary_plan.days
         for slot in day.slots
     )
@@ -100,6 +98,7 @@ def compute_final_budget_summary(
         catalog=catalog,
         insufficient_mode="final",
         transport_provenance_kind=transport_plan.option.provenance_kind,
+        hotel_provenance_kind=hotel_plan.provenance_kind,
         transport_calc_note=transport_plan.option.calculation_note,
         hotel_calc_note=hotel_plan.calculation_note,
         has_unknown_entry_fee=has_unknown_entry,
@@ -273,14 +272,28 @@ def build_trip_graph(
             schema_cls=HotelSelectionOutput,
             max_retries=max_agent_retries,
         )
-        variance_bands = catalog.cost_assumptions.variance_bands
+        low_mult = (
+            catalog.cost_assumptions.variance_bands.low_multiplier
+            if catalog.cost_assumptions is not None
+            else Decimal("1.00")
+        )
+        high_mult = (
+            catalog.cost_assumptions.variance_bands.high_multiplier
+            if catalog.cost_assumptions is not None
+            else Decimal("1.00")
+        )
+        max_guests = (
+            catalog.cost_assumptions.occupancy.max_guests_per_room
+            if catalog.cost_assumptions is not None
+            else 2
+        )
         validated, ground_violations = verify_hotel_selection(
             raw_selection=raw_sel,
             candidates=candidates,
             profile=profile,
-            max_guests_per_room=catalog.cost_assumptions.occupancy.max_guests_per_room,
-            low_multiplier=variance_bands.low_multiplier,
-            high_multiplier=variance_bands.high_multiplier,
+            max_guests_per_room=max_guests,
+            low_multiplier=low_mult,
+            high_multiplier=high_mult,
         )
         violations = schema_violations + ground_violations
         duration_ms = max(1, int((time.perf_counter() - t0) * 1000))
@@ -563,24 +576,34 @@ def build_trip_graph(
         }
 
         data_notices: list[str] = list(catalog.data_notices)
-        has_osm_unconfirmed = hotel_plan.provenance == "OSM_ESTIMATE" or any(
-            slot.provenance == "OSM_ESTIMATE"
+        for notice in state.get("warnings", []):
+            if notice not in data_notices and "SerpApi" in notice:
+                data_notices.append(notice)
+        has_hours_unverified = any(
+            slot.opening_hours_text == "hours unverified"
             for day in itinerary_plan.days
             for slot in day.slots
         )
-        if has_osm_unconfirmed:
-            osm_msg = "Live OSM venues included; opening hours unconfirmed."
-            if osm_msg not in data_notices:
-                data_notices.append(osm_msg)
-        if transport_plan.option.distance_is_approximate:
-            approx_msg = "Route distance uses approximate road distance (Haversine ×1.25 fallback)."
-            if approx_msg not in data_notices:
-                data_notices.append(approx_msg)
+        if has_hours_unverified and not any(
+            "opening hours" in n.lower() for n in data_notices
+        ):
+            data_notices.append(
+                "Opening hours for some attractions are unverified; confirm gate timings locally."
+            )
 
         hotel_candidates_models = [
             HotelRecord.model_validate(h) for h in state.get("hotel_candidates", [])
         ]
-        variance_bands = catalog.cost_assumptions.variance_bands
+        low_mult = (
+            catalog.cost_assumptions.variance_bands.low_multiplier
+            if catalog.cost_assumptions is not None
+            else Decimal("1.00")
+        )
+        high_mult = (
+            catalog.cost_assumptions.variance_bands.high_multiplier
+            if catalog.cost_assumptions is not None
+            else Decimal("1.00")
+        )
         destination_city = catalog.cities_by_id.get(profile.destination_city_id)
         hotel_options = build_hotel_options_list(
             selected=hotel_plan,
@@ -588,8 +611,8 @@ def build_trip_graph(
             requested_tier=profile.stay_tier,
             start_date=profile.start_date,
             is_over_budget=not budget_summary.is_feasible,
-            low_multiplier=variance_bands.low_multiplier,
-            high_multiplier=variance_bands.high_multiplier,
+            low_multiplier=low_mult,
+            high_multiplier=high_mult,
             center_lat=destination_city.latitude if destination_city else None,
             center_lng=destination_city.longitude if destination_city else None,
         )
@@ -668,7 +691,9 @@ def execute_trip_planning_graph(
     profile: TripProfile,
     sanitized_notes: str,
     catalog: TripCatalog,
-    transport_provider: TransportProvider,
+    transport_provider: TransportProvider | None = None,
+    raw_transport_options: list[TransportOption] | None = None,
+    data_notices: list[str] | None = None,
     llm_client: LLMClient,
     checkpointer: SqliteSaver,
     max_llm_calls: int = 8,
@@ -679,22 +704,32 @@ def execute_trip_planning_graph(
     day_context: DayContextBundle | None = None,
 ) -> tuple[FinalTripPlanPayload, list[dict[str, Any]]]:
     """Run the 4-agent LangGraph pipeline threaded by session_id."""
-    raw_transport_options = transport_provider.get_options(
-        origin_city_id=profile.origin_city_id,
-        destination_city_id=profile.destination_city_id,
-        num_travelers=profile.num_travelers,
-        catalog=catalog,
+    resolved_transport_options = (
+        list(raw_transport_options)
+        if raw_transport_options is not None
+        else (
+            transport_provider.get_options(
+                origin_city_id=profile.origin_city_id,
+                destination_city_id=profile.destination_city_id,
+                num_travelers=profile.num_travelers,
+                catalog=catalog,
+            )
+            if transport_provider is not None
+            else []
+        )
     )
     route = catalog.get_route(profile.origin_city_id, profile.destination_city_id)
     distance_km = route.distance_km if route is not None else Decimal("300.0")
     filtered_options, policy_warnings, excluded_bus_hours = apply_transport_policy(
-        options=raw_transport_options,
+        options=resolved_transport_options,
         distance_km=distance_km,
         allowed_modes=set(profile.effective_allowed_modes),
         origin_name=profile.origin_city_name,
         destination_name=profile.destination_city_name,
     )
-    transport_options_pool = filtered_options if filtered_options else raw_transport_options
+    transport_options_pool = (
+        filtered_options if filtered_options else resolved_transport_options
+    )
     scored_options = score_and_rank_transport_options(
         options=transport_options_pool,
         distance_km=distance_km,
@@ -704,43 +739,12 @@ def execute_trip_planning_graph(
         excluded_bus_hours=excluded_bus_hours,
     )
     transport_options = [s.option for s in scored_options]
-    preset_scores_by_id = score_transport_options(transport_options, preset="balanced")
     ranked_models = [
         RankedTransportOption(
             rank=s.rank,
             option=s.option,
             score=s.score,
             comparison_reason=s.comparison_reason,
-            total_score=(
-                preset_scores_by_id[s.option.record_id].total_score
-                if s.option.record_id in preset_scores_by_id
-                else Decimal("0.00")
-            ),
-            cost_score=(
-                preset_scores_by_id[s.option.record_id].cost_score
-                if s.option.record_id in preset_scores_by_id
-                else Decimal("0.00")
-            ),
-            time_score=(
-                preset_scores_by_id[s.option.record_id].time_score
-                if s.option.record_id in preset_scores_by_id
-                else Decimal("0.00")
-            ),
-            comfort_score=(
-                preset_scores_by_id[s.option.record_id].comfort_score
-                if s.option.record_id in preset_scores_by_id
-                else Decimal("0.00")
-            ),
-            confidence_score=(
-                preset_scores_by_id[s.option.record_id].confidence_score
-                if s.option.record_id in preset_scores_by_id
-                else Decimal("0.00")
-            ),
-            preset_scores=(
-                dict(preset_scores_by_id[s.option.record_id].preset_scores)
-                if s.option.record_id in preset_scores_by_id
-                else {}
-            ),
         )
         for s in scored_options
     ]
@@ -785,7 +789,7 @@ def execute_trip_planning_graph(
         "itinerary_errors": [],
         "budget_summary": None,
         "final_plan": None,
-        "warnings": list(policy_warnings),
+        "warnings": list(policy_warnings) + list(data_notices or []),
         "agent_events": [],
         "llm_calls_used": 0,
     }

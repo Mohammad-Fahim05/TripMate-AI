@@ -17,15 +17,7 @@ export function formatInr(value: string | number | null | undefined): string {
   return INR_WHOLE_FORMATTER.format(Math.round(parseNumericInr(value)));
 }
 
-/** Return formatted min-max range text (e.g., "₹8,613 – ₹11,006"). */
-export function formatInrRange(
-  minValue: string | number | null | undefined,
-  maxValue: string | number | null | undefined
-): string {
-  return `${formatInr(minValue)} – ${formatInr(maxValue)}`;
-}
-
-export interface ActivityFeeDisplay {
+interface ActivityFeeDisplay {
   primaryLabel: string;
   foreignNote: string | null;
 }
