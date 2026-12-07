@@ -17,7 +17,11 @@ function extractInsufficientBudget(err: Error | null): BudgetSummary | null {
   if (!(err instanceof ApiClientError) || err.code !== "budget_insufficient") {
     return null;
   }
-  const raw = err.details?.budget_summary;
+  const details = err.details;
+  if (!details || typeof details !== "object" || Array.isArray(details)) {
+    return null;
+  }
+  const raw = details.budget_summary;
   if (!raw || typeof raw !== "object") {
     return null;
   }

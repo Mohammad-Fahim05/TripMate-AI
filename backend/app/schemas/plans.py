@@ -1,10 +1,10 @@
 """Pydantic v2 schemas for destinations, planning jobs, and trip plans."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.agents import FinalTripPlanPayload
 from app.schemas.catalog import Provenance
@@ -37,16 +37,53 @@ class TripPlanCreateRequest(BaseModel):
     start_date: str = ""
     end_date: str = ""
     passengers: int | None = None
+    travelers: int | None = None
     num_travelers: int = 1
     budget_inr: str | int | float | Decimal | None = None
     total_budget_inr: str | int | float | Decimal = ""
     preferences: list[str] = Field(default_factory=list)
     stay_tier: Literal["budget", "midrange", "comfort"] = "budget"
+    hotel_tier: Literal["budget", "midrange", "comfort"] | None = None
     transport_preference: Literal["any", "flight"] = "any"
     allowed_modes: list[TransportMode] | None = None
     pace: Literal["relaxed", "balanced", "packed"] = "balanced"
     continue_anyway: bool = False
+    allow_over_budget: bool | None = None
     notes: str = ""
+
+    @field_validator("origin", "origin_city", "destination", "destination_city", mode="before")
+    @classmethod
+    def _clean_city_strings(cls, value: object) -> str:
+        if value is None:
+            return ""
+        return str(value).strip()
+
+    @field_validator("start_date", "end_date", mode="before")
+    @classmethod
+    def _coerce_date_str(cls, value: object) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, date):
+            return value.isoformat()
+        return str(value).strip()
+
+    @field_validator("preferences", mode="before")
+    @classmethod
+    def _coerce_preferences(cls, value: object) -> list[str]:
+        if value is None or value == "":
+            return []
+        if isinstance(value, str):
+            return [part.strip() for part in value.split(",") if part.strip()]
+        if isinstance(value, (list, tuple)):
+            return [str(item).strip() for item in value if str(item).strip()]
+        return [str(value).strip()]
+
+    @field_validator("stay_tier", "hotel_tier", "transport_preference", "pace", mode="before")
+    @classmethod
+    def _normalize_enum_casing(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
 
 
 class TransportSwitchRequest(BaseModel):

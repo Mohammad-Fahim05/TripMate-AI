@@ -30,15 +30,18 @@ export interface TripPlanCreateRequest {
   start_date: string;
   end_date: string;
   passengers?: number;
+  travelers?: number;
   num_travelers: number;
-  budget_inr?: string;
-  total_budget_inr: string;
-  preferences?: string[];
+  budget_inr?: string | number;
+  total_budget_inr: string | number;
+  preferences?: string[] | string;
   stay_tier: "budget" | "midrange" | "comfort";
+  hotel_tier?: string;
   transport_preference: "any" | "flight";
   allowed_modes?: "flight"[];
   pace: "relaxed" | "balanced" | "packed";
   continue_anyway: boolean;
+  allow_over_budget?: boolean;
   notes: string;
 }
 

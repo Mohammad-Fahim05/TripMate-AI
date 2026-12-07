@@ -103,7 +103,13 @@ def create_trip_plan(
     """Validate input, resolve SerpApi/Geoapify/Open-Meteo data, and enqueue job."""
     try:
         notes_text = " ".join(
-            part for part in (payload.prompt.strip(), payload.notes.strip()) if part
+            part
+            for part in (
+                payload.prompt.strip(),
+                payload.notes.strip(),
+                ", ".join(payload.preferences),
+            )
+            if part
         )
         guardrail_res = sanitize_and_validate_input(notes_text)
     except InputGuardrailError as exc:
@@ -113,6 +119,11 @@ def create_trip_plan(
         ) from exc
 
     base_catalog: TripCatalog = request.app.state.catalog
+    effective_passengers = (
+        payload.passengers if payload.passengers is not None else payload.travelers
+    )
+    effective_tier = payload.hotel_tier if payload.hotel_tier is not None else payload.stay_tier
+    effective_continue = payload.continue_anyway or bool(payload.allow_over_budget)
     raw_dict: dict[str, Any] = {
         "prompt": payload.prompt,
         "origin": payload.origin,
@@ -121,16 +132,16 @@ def create_trip_plan(
         "destination_city": payload.destination_city,
         "start_date": payload.start_date,
         "end_date": payload.end_date,
-        "passengers": payload.passengers,
+        "passengers": effective_passengers,
         "num_travelers": payload.num_travelers,
         "budget_inr": payload.budget_inr,
         "total_budget_inr": payload.total_budget_inr,
         "preferences": payload.preferences,
-        "stay_tier": payload.stay_tier,
+        "stay_tier": effective_tier,
         "transport_preference": payload.transport_preference,
         "allowed_modes": payload.allowed_modes,
         "pace": payload.pace,
-        "continue_anyway": payload.continue_anyway,
+        "continue_anyway": effective_continue,
         "interests": payload.preferences,
     }
     gemini_provider = getattr(request.app.state, "gemini_provider", None) or build_gemini_provider(

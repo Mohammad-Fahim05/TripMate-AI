@@ -5,7 +5,49 @@ from decimal import Decimal
 
 import pytest
 
+from app.schemas.plans import TripPlanCreateRequest
 from app.services.request_parser import RequestParseError, parse_trip_request
+
+
+def test_structured_form_aliases_hotel_tier_casing_and_string_preferences() -> None:
+    req = TripPlanCreateRequest.model_validate(
+        {
+            "origin": "Delhi",
+            "destination": "kolkata",
+            "hotel_tier": "Midrange",
+            "start_date": "2026-12-20",
+            "end_date": "2026-12-23",
+            "travelers": 1,
+            "budget_inr": 25000,
+            "preferences": "musem",
+            "allow_over_budget": True,
+        }
+    )
+    assert req.hotel_tier == "midrange"
+    assert req.travelers == 1
+    assert req.preferences == ["musem"]
+
+    profile = parse_trip_request(
+        {
+            "origin": req.origin,
+            "destination": req.destination,
+            "hotel_tier": req.hotel_tier,
+            "start_date": req.start_date,
+            "end_date": req.end_date,
+            "travelers": req.travelers,
+            "budget_inr": req.budget_inr,
+            "preferences": "musem, food",
+            "allow_over_budget": True,
+        }
+    )
+    assert profile.origin_city_id == "delhi"
+    assert profile.destination_city_id == "kolkata"
+    assert profile.destination_city_name == "Kolkata"
+    assert profile.stay_tier == "midrange"
+    assert profile.num_travelers == 1
+    assert profile.total_budget_inr == Decimal("25000.00")
+    assert profile.interests == ["musem", "food"]
+    assert profile.continue_anyway is True
 
 
 def test_parses_valid_trip_request_and_arbitrary_cities() -> None:

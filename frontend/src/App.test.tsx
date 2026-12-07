@@ -6,8 +6,10 @@ import { JobProgressPanel } from "./components/JobProgressPanel";
 import { ProvenanceBadge } from "./components/ProvenanceBadge";
 import { TripPlanResult } from "./components/TripPlanResult";
 import { computeJobPollingDelay } from "./hooks/useTripPlanner";
+import { ApiClientError } from "./services/api";
 import { buildHotelBookingUrl, buildTransportBookingUrl } from "./utils/bookingLinks";
 import { buildTripIcsContent } from "./utils/calendarExport";
+import { formatUserFriendlyError } from "./utils/errors";
 import type { HealthResponse } from "./types/health";
 import type {
   TripPlanDetailResponse,
@@ -1210,5 +1212,19 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       screen.getByText(/Opening hours for some Geoapify attractions are unverified/i)
     ).toBeInTheDocument();
     expect(screen.getAllByText("hours unverified").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("extracts specific 422 field and reason from FastAPI validation details", () => {
+    const apiErr = new ApiClientError("Request validation failed.", 422, "validation_error", "req-v1", [
+      { loc: ["body", "preferences"], msg: "Input should be a valid list" },
+      { loc: ["body", "stay_tier"], msg: "Input should be 'budget', 'midrange' or 'comfort'" },
+    ]);
+    const banner = formatUserFriendlyError(apiErr);
+    expect(banner.title).toBe("Invalid Trip Request (422)");
+    expect(banner.message).toContain("preferences: Input should be a valid list");
+    expect(banner.message).toContain(
+      "stay_tier: Input should be 'budget', 'midrange' or 'comfort'"
+    );
+    expect(banner.retryable).toBe(false);
   });
 });

@@ -80,20 +80,36 @@ def _normalize_aliases(raw: Mapping[str, Any]) -> dict[str, Any]:
         normalized.get("destination")
     ):
         normalized["destination_city"] = normalized["destination"]
+    alt_travelers = (
+        normalized.get("passengers")
+        if normalized.get("passengers") is not None
+        else normalized.get("travelers")
+    )
     if (
         normalized.get("num_travelers") is None
-        or (
-            normalized.get("num_travelers") == 1
-            and normalized.get("passengers") is not None
-        )
-    ) and normalized.get("passengers") is not None:
-        normalized["num_travelers"] = normalized["passengers"]
+        or (normalized.get("num_travelers") == 1 and alt_travelers is not None)
+    ) and alt_travelers is not None:
+        normalized["num_travelers"] = alt_travelers
     if _is_missing(normalized.get("total_budget_inr")) and not _is_missing(
         normalized.get("budget_inr")
     ):
         normalized["total_budget_inr"] = normalized["budget_inr"]
-    if not normalized.get("interests") and normalized.get("preferences"):
-        normalized["interests"] = normalized["preferences"]
+    if not _is_missing(normalized.get("hotel_tier")):
+        normalized["stay_tier"] = str(normalized["hotel_tier"]).strip().lower()
+    elif isinstance(normalized.get("stay_tier"), str):
+        normalized["stay_tier"] = normalized["stay_tier"].strip().lower()
+    if normalized.get("allow_over_budget") is not None:
+        normalized["continue_anyway"] = bool(normalized.get("continue_anyway", False)) or bool(
+            normalized["allow_over_budget"]
+        )
+    raw_prefs = normalized.get("preferences")
+    if isinstance(raw_prefs, str):
+        parsed_prefs = [p.strip() for p in raw_prefs.split(",") if p.strip()]
+        normalized["preferences"] = parsed_prefs
+        if not normalized.get("interests"):
+            normalized["interests"] = parsed_prefs
+    elif not normalized.get("interests") and raw_prefs:
+        normalized["interests"] = raw_prefs
     return normalized
 
 

@@ -101,6 +101,30 @@ def test_vertical_slice_arbitrary_city_and_nl_prompt_persists_plan_and_checkpoin
         nl_job = client_a.get(f"/api/v1/jobs/{nl_submit.json()['job_id']}").json()
         assert nl_job["status"] == "completed"
 
+        # Structured form aliases: lowercase destination, capitalized hotel_tier,
+        # travelers, integer budget_inr, string preferences, and allow_over_budget
+        alias_submit = client_a.post(
+            "/api/v1/plans",
+            json={
+                "origin": "Delhi",
+                "destination": "kolkata",
+                "hotel_tier": "Midrange",
+                "start_date": "2026-12-20",
+                "end_date": "2026-12-23",
+                "travelers": 1,
+                "budget_inr": 25000,
+                "preferences": "musem",
+                "allow_over_budget": True,
+            },
+            headers={"X-CSRF-Token": csrf_a},
+        )
+        assert alias_submit.status_code == 202
+        alias_job = client_a.get(f"/api/v1/jobs/{alias_submit.json()['job_id']}").json()
+        assert alias_job["status"] == "completed"
+        alias_plan = client_a.get(f"/api/v1/plans/{alias_job['plan_id']}").json()["plan"]
+        assert alias_plan["destination_city_name"] == "Kolkata"
+        assert alias_plan["num_travelers"] == 1
+
         with app.state.session_factory() as db:
             assert db.query(TripPlanModel).filter_by(id=plan_id, session_id=session_a).count() == 1
             assert db.query(AgentEventModel).filter_by(job_id=job_id).count() == 4

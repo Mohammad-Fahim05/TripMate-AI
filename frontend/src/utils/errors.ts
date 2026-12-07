@@ -6,6 +6,69 @@ export interface FriendlyErrorBanner {
   retryable: boolean;
 }
 
+function formatValidationIssue(issue: unknown): string | null {
+  if (!issue || typeof issue !== "object") {
+    return null;
+  }
+  const rec = issue as { loc?: unknown; msg?: unknown };
+  const msg = typeof rec.msg === "string" ? rec.msg.trim() : "";
+  if (!msg) {
+    return null;
+  }
+  if (Array.isArray(rec.loc)) {
+    const fieldParts = rec.loc
+      .map((part) => String(part))
+      .filter((part) => part !== "body" && part !== "query" && part !== "path");
+    if (fieldParts.length > 0) {
+      return `${fieldParts.join(".")}: ${msg}`;
+    }
+  }
+  return msg;
+}
+
+function extract422DetailsMessage(err: ApiClientError): string | null {
+  const { details } = err;
+  if (!details) {
+    return null;
+  }
+
+  const issueArray = Array.isArray(details)
+    ? details
+    : Array.isArray((details as { detail?: unknown }).detail)
+      ? ((details as { detail: unknown[] }).detail)
+      : null;
+
+  if (issueArray && issueArray.length > 0) {
+    const formatted = issueArray
+      .map(formatValidationIssue)
+      .filter((item): item is string => Boolean(item));
+    if (formatted.length > 0) {
+      return formatted.join("; ");
+    }
+  }
+
+  if (!Array.isArray(details)) {
+    const rec = details as {
+      missing_fields?: unknown;
+      invalid_fields?: unknown;
+    };
+    const parts: string[] = [];
+    if (Array.isArray(rec.missing_fields) && rec.missing_fields.length > 0) {
+      parts.push(`Missing: ${rec.missing_fields.map(String).join(", ")}`);
+    }
+    if (rec.invalid_fields && typeof rec.invalid_fields === "object") {
+      for (const [k, v] of Object.entries(rec.invalid_fields as Record<string, unknown>)) {
+        parts.push(`${k}: ${String(v)}`);
+      }
+    }
+    if (parts.length > 0) {
+      return parts.join("; ");
+    }
+  }
+
+  return null;
+}
+
 /** Map API / network errors into actionable user-facing banners with Retry metadata. */
 export function formatUserFriendlyError(err: Error): FriendlyErrorBanner {
   if (!(err instanceof ApiClientError)) {
@@ -30,9 +93,13 @@ export function formatUserFriendlyError(err: Error): FriendlyErrorBanner {
   }
 
   if (err.statusCode === 422) {
+    const detailed = extract422DetailsMessage(err);
+    const genericMsg = err.message && err.message !== "Request validation failed." ? err.message : "";
+    const message =
+      detailed || genericMsg || "Please review your trip dates, travelers, and cities.";
     return {
       title: "Invalid Trip Request (422)",
-      message: err.message || "Please review your trip dates, travelers, and cities.",
+      message,
       retryable: false,
     };
   }

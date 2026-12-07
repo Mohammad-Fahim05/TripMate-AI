@@ -12,24 +12,27 @@ import type {
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
 
+type ApiErrorDetails = Record<string, unknown> | unknown[];
+
 interface ExtendedApiErrorPayload extends ApiErrorPayload {
   error: ApiErrorPayload["error"] & {
-    details?: Record<string, unknown>;
+    details?: ApiErrorDetails;
   };
+  detail?: ApiErrorDetails | string;
 }
 
 export class ApiClientError extends Error {
   public readonly statusCode: number;
   public readonly code: string;
   public readonly requestId: string | null;
-  public readonly details?: Record<string, unknown>;
+  public readonly details?: ApiErrorDetails;
 
   constructor(
     message: string,
     statusCode: number,
     code: string,
     requestId: string | null,
-    details?: Record<string, unknown>
+    details?: ApiErrorDetails
   ) {
     super(message);
     this.name = "ApiClientError";
@@ -45,7 +48,7 @@ async function parseErrorResponse(response: Response, fallbackMessage: string): 
   let message = fallbackMessage;
   let code = `http_${response.status}`;
   let requestId = headerRequestId;
-  let details: Record<string, unknown> | undefined;
+  let details: ApiErrorDetails | undefined;
 
   try {
     const parsed = (await response.json()) as Partial<ExtendedApiErrorPayload>;
@@ -54,6 +57,12 @@ async function parseErrorResponse(response: Response, fallbackMessage: string): 
       code = parsed.error.code || code;
       requestId = parsed.error.request_id ?? requestId;
       details = parsed.error.details;
+    } else if (parsed.detail !== undefined) {
+      if (typeof parsed.detail === "string") {
+        message = parsed.detail || message;
+      } else if (Array.isArray(parsed.detail) || typeof parsed.detail === "object") {
+        details = parsed.detail;
+      }
     }
   } catch {
     // Keep fallback message when body is not JSON
@@ -111,6 +120,57 @@ async function ensureSession(): Promise<SessionInfoResponse> {
   return (await created.json()) as SessionInfoResponse;
 }
 
+function normalizeTripPlanPayload(payload: TripPlanCreateRequest): Record<string, unknown> {
+  const normalizedPrefs = Array.isArray(payload.preferences)
+    ? payload.preferences.map((item) => item.trim()).filter(Boolean)
+    : typeof payload.preferences === "string"
+      ? payload.preferences
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean)
+      : [];
+
+  const resolvedTier = (payload.hotel_tier || payload.stay_tier || "budget").trim().toLowerCase();
+  const resolvedContinue = Boolean(payload.continue_anyway || payload.allow_over_budget);
+  const trimmedPrompt = payload.prompt?.trim() ?? "";
+
+  if (trimmedPrompt) {
+    return {
+      prompt: trimmedPrompt,
+      stay_tier: resolvedTier,
+      transport_preference: payload.transport_preference,
+      pace: payload.pace,
+      continue_anyway: resolvedContinue,
+      notes: payload.notes.trim(),
+    };
+  }
+
+  const originVal = (payload.origin || payload.origin_city || "").trim();
+  const destVal = (payload.destination || payload.destination_city || "").trim();
+  const travelersVal = payload.passengers ?? payload.travelers ?? payload.num_travelers;
+  const budgetVal = payload.budget_inr ?? payload.total_budget_inr;
+
+  return {
+    origin: originVal,
+    origin_city: originVal,
+    destination: destVal,
+    destination_city: destVal,
+    start_date: payload.start_date.trim(),
+    end_date: payload.end_date.trim(),
+    passengers: travelersVal,
+    num_travelers: travelersVal,
+    budget_inr: typeof budgetVal === "string" ? budgetVal.trim() : budgetVal,
+    total_budget_inr: typeof budgetVal === "string" ? budgetVal.trim() : budgetVal,
+    preferences: normalizedPrefs,
+    stay_tier: resolvedTier,
+    transport_preference: payload.transport_preference,
+    allowed_modes: payload.allowed_modes,
+    pace: payload.pace,
+    continue_anyway: resolvedContinue,
+    notes: payload.notes.trim(),
+  };
+}
+
 export async function submitTripPlan(
   payload: TripPlanCreateRequest
 ): Promise<TripPlanCreateResponse> {
@@ -123,7 +183,7 @@ export async function submitTripPlan(
       "X-CSRF-Token": session.csrf_token,
     },
     credentials: "include",
-    body: JSON.stringify(payload),
+    body: JSON.stringify(normalizeTripPlanPayload(payload)),
   });
   if (!response.ok) {
     return parseErrorResponse(response, "Failed to submit trip plan.");
