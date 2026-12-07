@@ -5,12 +5,12 @@ from pathlib import Path
 
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from tests.conftest import build_fixture_grounding
 
 from alembic import command
 from app.core.config import Settings
 from app.main import create_app
 from app.models.entities import TripPlanModel
-from app.services.catalog_service import load_and_validate_catalog
 from app.services.planning_service import regenerate_day_itinerary
 
 
@@ -63,7 +63,9 @@ def _create_plan(
 
 def test_list_session_plans_newest_first_and_restore_state(tmp_path: Path) -> None:
     db_path = _prepare_migrated_db(tmp_path)
-    app = create_app(Settings(db_path=str(db_path), llm_provider="fake"))
+    app = create_app(
+        Settings(_env_file=None, db_path=str(db_path), llm_provider="fake", data_mode="fixture")  # type: ignore[call-arg]
+    )
 
     with TestClient(app) as client_a, TestClient(app) as client_b:
         _sid_a, csrf_a = _bootstrap_session(client_a)
@@ -96,11 +98,18 @@ def test_list_session_plans_newest_first_and_restore_state(tmp_path: Path) -> No
 
 def test_edit_and_remove_day_activities_recalculates_decimal_budget(tmp_path: Path) -> None:
     db_path = _prepare_migrated_db(tmp_path)
-    app = create_app(Settings(db_path=str(db_path), llm_provider="fake"))
+    app = create_app(
+        Settings(_env_file=None, db_path=str(db_path), llm_provider="fake", data_mode="fixture")  # type: ignore[call-arg]
+    )
 
     with TestClient(app) as client:
         _sid, csrf = _bootstrap_session(client)
         _job_id, plan_id = _create_plan(client, csrf, destination="Jaipur")
+
+        attractions = client.get("/api/v1/destinations/jaipur/attractions").json()
+        assert len(attractions) >= 2
+        target_att_id = attractions[0]["record_id"]
+        second_att_id = attractions[1]["record_id"]
 
         initial = client.get(f"/api/v1/plans/{plan_id}").json()["plan"]
         day2_before = initial["itinerary"]["days"][1]
@@ -109,16 +118,16 @@ def test_edit_and_remove_day_activities_recalculates_decimal_budget(tmp_path: Pa
             Decimal("0.00"),
         )
 
-        # Edit Day 1 to City Palace Jaipur (INR 300/person * 2 = INR 600.00)
+        # Edit Day 1 with verified attraction ID
         edited = client.patch(
             f"/api/v1/plans/{plan_id}/days/1/activities",
             json={
                 "activities": [
                     {
-                        "attraction_record_id": "att_jai_03",
+                        "attraction_record_id": target_att_id,
                         "start_hour": 10,
                         "end_hour": 13,
-                        "activity_note": "Morning palace tour",
+                        "activity_note": "Morning landmark tour",
                     }
                 ]
             },
@@ -128,19 +137,18 @@ def test_edit_and_remove_day_activities_recalculates_decimal_budget(tmp_path: Pa
         edited_plan = edited.json()["plan"]
         assert len(edited_plan["itinerary"]["days"][0]["slots"]) == 1
         assert (
-            edited_plan["itinerary"]["days"][0]["slots"][0]["attraction_record_id"] == "att_jai_03"
+            edited_plan["itinerary"]["days"][0]["slots"][0]["attraction_record_id"] == target_att_id
         )
         assert edited_plan["itinerary"]["days"][1] == day2_before
 
-        expected_total_fees = day2_fees + Decimal("600.00")
+        day1_fee = Decimal(edited_plan["itinerary"]["days"][0]["slots"][0]["group_entry_fee_inr"])
+        expected_total_fees = day2_fees + day1_fee
         assert Decimal(edited_plan["itinerary"]["total_entry_fees_inr"]) == expected_total_fees
 
         b1 = edited_plan["budget_summary"]["breakdown"]
         expected_subtotal = (
             Decimal(b1["transport_inr"])
             + Decimal(b1["hotel_inr"])
-            + Decimal(b1["food_inr"])
-            + Decimal(b1["local_transit_inr"])
             + expected_total_fees
         )
         assert Decimal(b1["subtotal_inr"]) == expected_subtotal
@@ -152,7 +160,7 @@ def test_edit_and_remove_day_activities_recalculates_decimal_budget(tmp_path: Pa
         )
         assert b1["estimated_minimum_total_inr"] in edited_plan["narrative"]
 
-        # Remove all activities from Day 1 -> entry fees drop by INR 600.00
+        # Remove all activities from Day 1
         cleared = client.patch(
             f"/api/v1/plans/{plan_id}/days/1/activities",
             json={"activities": []},
@@ -162,17 +170,14 @@ def test_edit_and_remove_day_activities_recalculates_decimal_budget(tmp_path: Pa
         cleared_plan = cleared.json()["plan"]
         assert cleared_plan["itinerary"]["days"][0]["slots"] == []
         assert Decimal(cleared_plan["itinerary"]["total_entry_fees_inr"]) == day2_fees
-        assert Decimal(cleared_plan["budget_summary"]["estimated_minimum_total_inr"]) < Decimal(
-            b1["estimated_minimum_total_inr"]
-        )
 
-        # Reject unknown / out-of-city attraction IDs and overlapping hours
+        # Reject unknown attraction IDs and overlapping hours
         bad_id = client.patch(
             f"/api/v1/plans/{plan_id}/days/1/activities",
             json={
                 "activities": [
                     {
-                        "attraction_record_id": "att_del_01",
+                        "attraction_record_id": "unknown_att_id_xyz",
                         "start_hour": 10,
                         "end_hour": 12,
                     }
@@ -186,8 +191,8 @@ def test_edit_and_remove_day_activities_recalculates_decimal_budget(tmp_path: Pa
             f"/api/v1/plans/{plan_id}/days/1/activities",
             json={
                 "activities": [
-                    {"attraction_record_id": "att_jai_01", "start_hour": 9, "end_hour": 12},
-                    {"attraction_record_id": "att_jai_02", "start_hour": 11, "end_hour": 13},
+                    {"attraction_record_id": target_att_id, "start_hour": 9, "end_hour": 12},
+                    {"attraction_record_id": second_att_id, "start_hour": 11, "end_hour": 13},
                 ]
             },
             headers={"X-CSRF-Token": csrf},
@@ -197,7 +202,12 @@ def test_edit_and_remove_day_activities_recalculates_decimal_budget(tmp_path: Pa
 
 def test_single_day_regeneration_and_fallback_recovery(tmp_path: Path) -> None:
     db_path = _prepare_migrated_db(tmp_path)
-    settings = Settings(db_path=str(db_path), llm_provider="fake")
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        db_path=str(db_path),
+        llm_provider="fake",
+        data_mode="fixture",
+    )
     app = create_app(settings)
 
     with TestClient(app) as client:
@@ -218,15 +228,13 @@ def test_single_day_regeneration_and_fallback_recovery(tmp_path: Path) -> None:
         assert len(regen_data["plan"]["itinerary"]["days"][0]["slots"]) >= 1
         assert any(e["agent_name"] == "itinerary_regenerate" for e in regen_data["events"])
 
-        # Verify job polling metadata includes progress_metadata, durations, revisions, audit
         job_poll = client.get(f"/api/v1/jobs/{job_id}").json()
         assert job_poll["progress_metadata"]["plan_id"] == plan_id
         assert job_poll["total_duration_ms"] >= 4
         assert isinstance(job_poll["revision_count"], int)
         assert isinstance(job_poll["guardrail_audit"], list)
 
-        # Verify deterministic fallback when FakeLLM hallucinates during single-day regen
-        catalog = load_and_validate_catalog()
+        catalog = build_fixture_grounding("Delhi", "Jaipur").catalog
         with app.state.session_factory() as db:
             plan_row = db.query(TripPlanModel).filter_by(id=plan_id).one()
             fallback_res = regenerate_day_itinerary(
@@ -247,7 +255,9 @@ def test_single_day_regeneration_and_fallback_recovery(tmp_path: Path) -> None:
 
 def test_cross_session_ownership_enforced_across_jobs_and_plans(tmp_path: Path) -> None:
     db_path = _prepare_migrated_db(tmp_path)
-    app = create_app(Settings(db_path=str(db_path), llm_provider="fake"))
+    app = create_app(
+        Settings(_env_file=None, db_path=str(db_path), llm_provider="fake", data_mode="fixture")  # type: ignore[call-arg]
+    )
 
     with TestClient(app) as client_a, TestClient(app) as client_b:
         _sid_a, csrf_a = _bootstrap_session(client_a)

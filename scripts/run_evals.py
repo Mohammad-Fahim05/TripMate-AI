@@ -191,11 +191,12 @@ def run_all_scenarios(
     with tempfile.TemporaryDirectory(prefix="tripmate_evals_") as tmp_dir:
         db_path = Path(tmp_dir) / "evals.db"
         _prepare_migrated_db(db_path)
-        env_settings = Settings()
+        env_settings = Settings(_env_file=None) if provider == "fake" else Settings()
         settings = env_settings.model_copy(
             update={
                 "db_path": str(db_path),
                 "llm_provider": provider,
+                "data_mode": "fixture" if provider == "fake" else env_settings.data_mode,
                 "rate_limit_requests": 500,
             }
         )

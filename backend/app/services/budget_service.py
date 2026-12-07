@@ -24,6 +24,7 @@ from app.schemas.trip import (
 )
 from app.services.transport_provider import (
     LocalTransportProvider,
+    TransportOption,
     TransportProvider,
     apply_transport_policy,
 )
@@ -74,6 +75,7 @@ def build_budget_summary(
     catalog: TripCatalog,
     insufficient_mode: str = "preliminary",
     transport_provenance_kind: ProvenanceKind | None = None,
+    hotel_provenance_kind: ProvenanceKind | None = None,
     transport_calc_note: str | None = None,
     hotel_calc_note: str | None = None,
     has_unknown_entry_fee: bool = False,
@@ -126,46 +128,84 @@ def build_budget_summary(
     resolved_transport_kind: ProvenanceKind = transport_provenance_kind or (
         "LIVE_API" if transport_inr > Decimal("0.00") else "UNAVAILABLE"
     )
-    resolved_hotel_kind: ProvenanceKind = (
+    resolved_hotel_kind: ProvenanceKind = hotel_provenance_kind or (
         "LIVE_API" if hotel_inr > Decimal("0.00") else "UNAVAILABLE"
     )
     line_items = [
         CostLineItem(
             key="transport",
-            label="Intercity Flight",
+            label="Flights (SerpApi)",
             amount=transport_inr if transport_inr > Decimal("0.00") else None,
             provenance_kind=resolved_transport_kind,
             calculation_note=transport_calc_note
-            or f"Flight quote ({transport_mode_assumed}) for {profile.num_travelers} traveler(s).",
-            source="SerpApi Flights" if transport_inr > Decimal("0.00") else None,
+            or (
+                f"Flight quote ({transport_mode_assumed}) for {profile.num_travelers} traveler(s)."
+                if transport_inr > Decimal("0.00")
+                else "Flight fare unavailable from SerpApi; verify externally."
+            ),
+            source="SerpApi Google Flights" if transport_inr > Decimal("0.00") else None,
         ),
         CostLineItem(
             key="hotel",
-            label="Accommodation",
+            label="Accommodation (SerpApi)",
             amount=hotel_inr if hotel_inr > Decimal("0.00") else None,
             provenance_kind=resolved_hotel_kind,
             calculation_note=hotel_calc_note
-            or f"{rooms_required} room(s) × {profile.nights} night(s) ({profile.stay_tier}).",
-            source="SerpApi Hotels" if hotel_inr > Decimal("0.00") else None,
+            or (
+                f"{rooms_required} room(s) × {profile.nights} night(s) ({profile.stay_tier})."
+                if hotel_inr > Decimal("0.00")
+                else "Hotel quote unavailable from SerpApi; verify externally."
+            ),
+            source="SerpApi Google Hotels" if hotel_inr > Decimal("0.00") else None,
         ),
         CostLineItem(
             key="entry_fees",
-            label="Attraction Entry Fees",
-            amount=entry_fees_inr if not has_unknown_entry_fee else None,
-            provenance_kind="UNAVAILABLE" if has_unknown_entry_fee else "COMPUTED",
+            label="Entry Fees",
+            amount=(
+                entry_fees_inr
+                if (entry_fees_inr > Decimal("0.00") and not has_unknown_entry_fee)
+                else None
+            ),
+            provenance_kind=(
+                "UNAVAILABLE"
+                if (has_unknown_entry_fee or entry_fees_inr == Decimal("0.00"))
+                else "COMPUTED"
+            ),
             calculation_note=(
-                "Attraction ticket prices not published via Geoapify; confirm locally."
-                if has_unknown_entry_fee
+                "Attraction ticket prices not published via Geoapify Places; confirm on-site."
+                if (has_unknown_entry_fee or entry_fees_inr == Decimal("0.00"))
                 else f"Computed attraction ticket totals for {profile.num_travelers} traveler(s)."
             ),
-            source="Geoapify Places" if has_unknown_entry_fee else "Computed",
+            source=(
+                "Geoapify Places"
+                if (has_unknown_entry_fee or entry_fees_inr == Decimal("0.00"))
+                else "Computed"
+            ),
+        ),
+        CostLineItem(
+            key="food",
+            label="Food & Dining",
+            amount=None,
+            provenance_kind="UNAVAILABLE",
+            calculation_note="Not published via live APIs; budget separately on-site.",
+            source=None,
+        ),
+        CostLineItem(
+            key="local_transit",
+            label="Local Transit",
+            amount=None,
+            provenance_kind="UNAVAILABLE",
+            calculation_note="Not published via live APIs; local cab/metro fares vary on-site.",
+            source=None,
         ),
         CostLineItem(
             key="contingency",
             label="Contingency Buffer",
             amount=contingency_inr,
             provenance_kind="COMPUTED",
-            calculation_note=f"{DEFAULT_CONTINGENCY_PERCENT}% buffer on ₹{subtotal_inr} subtotal.",
+            calculation_note=(
+                f"{DEFAULT_CONTINGENCY_PERCENT}% buffer on ₹{subtotal_inr} verified subtotal."
+            ),
             source="Deterministic Decimal Budget Engine",
         ),
     ]
@@ -211,23 +251,36 @@ def evaluate_budget(
     catalog: TripCatalog,
     *,
     transport_provider: TransportProvider | None = None,
+    transport_options: list[TransportOption] | None = None,
 ) -> BudgetSummary:
     """Compute deterministic INR budget breakdown from available grounded quotes."""
-    transport_inr, transport_label = _estimate_minimum_transport_inr(
-        profile, catalog, transport_provider=transport_provider
-    )
+    if transport_options:
+        cheapest = min(transport_options, key=lambda opt: opt.round_trip_group_fare_inr)
+        transport_inr = cheapest.round_trip_group_fare_inr
+        transport_label = f"{cheapest.mode}:{cheapest.record_id}"
+        transport_kind = cheapest.provenance_kind
+    else:
+        transport_inr, transport_label = _estimate_minimum_transport_inr(
+            profile, catalog, transport_provider=transport_provider
+        )
+        transport_kind = "LIVE_API" if transport_inr > Decimal("0.00") else "UNAVAILABLE"
+
     rooms_required = ceil_div(profile.num_travelers, DEFAULT_MAX_GUESTS_PER_ROOM)
     dest_hotels = [h for h in catalog.hotels if h.city_id == profile.destination_city_id]
     tier_hotels = [h for h in dest_hotels if h.tier == profile.stay_tier]
     pool = tier_hotels or dest_hotels
+    chosen_hotel = min(pool, key=lambda h: h.nightly_rate_inr) if pool else None
     hotel_inr = (
         quantize_inr(
-            Decimal(rooms_required)
-            * min(h.nightly_rate_inr for h in pool)
-            * Decimal(profile.nights)
+            Decimal(rooms_required) * chosen_hotel.nightly_rate_inr * Decimal(profile.nights)
         )
-        if pool
+        if chosen_hotel is not None
         else Decimal("0.00")
+    )
+    hotel_kind = (
+        chosen_hotel.provenance_kind
+        if chosen_hotel is not None and chosen_hotel.nightly_rate_inr > Decimal("0.00")
+        else ("LIVE_API" if hotel_inr > Decimal("0.00") else "UNAVAILABLE")
     )
 
     return build_budget_summary(
@@ -239,6 +292,8 @@ def evaluate_budget(
         transport_mode_assumed=transport_label,
         catalog=catalog,
         insufficient_mode="preliminary",
+        transport_provenance_kind=transport_kind,
+        hotel_provenance_kind=hotel_kind,
     )
 
 

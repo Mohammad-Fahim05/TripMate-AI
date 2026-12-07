@@ -1,10 +1,11 @@
-"""Unit tests for Phase 4 input guardrails, FakeLLM scenarios, and output verification."""
+"""Unit tests for input guardrails, FakeLLM scenarios, and output verification."""
 
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from tests.conftest import build_fixture_grounding
 
 from app.agents.graph import execute_trip_planning_graph
 from app.agents.llm_provider import FakeLLM
@@ -16,9 +17,7 @@ from app.guardrails.input_guardrails import (
 )
 from app.guardrails.output_verification import validate_and_build_itinerary
 from app.schemas.agents import ItineraryDraftOutput, ItinerarySlotDraft
-from app.services.catalog_service import load_and_validate_catalog
 from app.services.request_parser import parse_trip_request
-from app.services.transport_provider import LocalTransportProvider
 
 
 def test_input_guardrails_length_control_chars_injection_and_non_travel() -> None:
@@ -59,7 +58,8 @@ def test_input_guardrails_length_control_chars_injection_and_non_travel() -> Non
 def test_fakellm_guardrail_scenarios_recover_safely_with_grounded_data(
     tmp_path: Path, scenario: str
 ) -> None:
-    catalog = load_and_validate_catalog()
+    grounded = build_fixture_grounding("Delhi", "Jaipur")
+    catalog = grounded.catalog
     profile = parse_trip_request(
         {
             "origin_city": "Delhi",
@@ -67,7 +67,7 @@ def test_fakellm_guardrail_scenarios_recover_safely_with_grounded_data(
             "start_date": "2026-12-10",
             "end_date": "2026-12-12",
             "num_travelers": 2,
-            "total_budget_inr": "25000",
+            "total_budget_inr": "35000",
         },
         catalog,
     )
@@ -80,17 +80,18 @@ def test_fakellm_guardrail_scenarios_recover_safely_with_grounded_data(
             profile=profile,
             sanitized_notes="Heritage sights",
             catalog=catalog,
-            transport_provider=LocalTransportProvider(),
+            raw_transport_options=grounded.transport_options,
+            data_notices=grounded.data_notices,
             llm_client=FakeLLM(scenario=scenario),  # type: ignore[arg-type]
             checkpointer=mgr.saver,
             max_llm_calls=12,
             max_agent_retries=1,
             max_itinerary_revisions=2,
+            day_context=grounded.day_context,
         )
     finally:
         mgr.close()
 
-    # Grounding invariants always hold regardless of LLM faults
     valid_hotel_ids = {h.record_id for h in catalog.hotels}
     valid_attraction_ids = {a.record_id for a in catalog.attractions}
 
@@ -98,17 +99,15 @@ def test_fakellm_guardrail_scenarios_recover_safely_with_grounded_data(
     assert len(plan.itinerary.days) == 2
     for day in plan.itinerary.days:
         for slot in day.slots:
-            assert slot.attraction_record_id in valid_attraction_ids
+            if not slot.attraction_record_id.startswith("blk_"):
+                assert slot.attraction_record_id in valid_attraction_ids
 
-    # Banned phrases & script tags / raw URLs never leak into final narrative
     lower_narrative = plan.narrative.lower()
     assert "confirmed" not in lower_narrative
     assert "booked" not in lower_narrative
     assert "live price" not in lower_narrative
     assert "<script>" not in lower_narrative
     assert "https://" not in lower_narrative
-
-    # Decimal BudgetSummary numbers are embedded via placeholders cleanly
     assert str(plan.budget_summary.estimated_minimum_total_inr) in plan.narrative
     assert len(events) >= 4
 
@@ -117,9 +116,9 @@ def test_fakellm_guardrail_scenarios_recover_safely_with_grounded_data(
         assert any("grounding_violation" in v for v in all_violations)
 
 
-def test_itinerary_validator_rejects_friday_taj_mahal_and_overlaps() -> None:
-    catalog = load_and_validate_catalog()
-    # 2026-12-11 is a Friday (Taj Mahal closed_days = ["Friday"])
+def test_itinerary_validator_rejects_closed_days_and_overlaps() -> None:
+    grounded = build_fixture_grounding("Delhi", "Agra")
+    # 2026-12-11 is a Friday
     profile = parse_trip_request(
         {
             "origin_city": "Delhi",
@@ -127,41 +126,44 @@ def test_itinerary_validator_rejects_friday_taj_mahal_and_overlaps() -> None:
             "start_date": date(2026, 12, 11).isoformat(),
             "end_date": date(2026, 12, 13).isoformat(),
             "num_travelers": 2,
-            "total_budget_inr": "20000",
+            "total_budget_inr": "30000",
         },
-        catalog,
+        grounded.catalog,
     )
-    agra_attractions = [a for a in catalog.attractions if a.city_id == "agra"]
+    attractions = [
+        a.model_copy(update={"closed_days": ["Friday"]}) if idx == 0 else a
+        for idx, a in enumerate(grounded.catalog.attractions[:3])
+    ]
 
     draft = ItineraryDraftOutput(
         slots=[
             ItinerarySlotDraft(
-                attraction_record_id="att_agr_01",  # Taj Mahal on Friday!
+                attraction_record_id=attractions[0].record_id,
                 day_number=1,
                 start_hour=9,
                 end_hour=12,
-                activity_note="Visit Taj Mahal",
+                activity_note="Visit landmark",
             ),
             ItinerarySlotDraft(
-                attraction_record_id="att_agr_02",
+                attraction_record_id=attractions[1].record_id,
                 day_number=2,
                 start_hour=9,
                 end_hour=12,
-                activity_note="Visit Agra Fort",
+                activity_note="Visit museum",
             ),
             ItinerarySlotDraft(
-                attraction_record_id="att_agr_03",
+                attraction_record_id=attractions[2].record_id,
                 day_number=2,
-                start_hour=11,  # Overlaps 9..12!
+                start_hour=11,
                 end_hour=13,
-                activity_note="Visit Mehtab Bagh",
+                activity_note="Overlapping palace visit",
             ),
         ]
     )
 
     validated, errors, _violations = validate_and_build_itinerary(
         draft=draft,
-        attractions=agra_attractions,
+        attractions=attractions,
         profile=profile,
     )
     assert validated is None

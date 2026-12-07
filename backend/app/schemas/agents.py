@@ -129,6 +129,10 @@ class ValidatedHotelPlan(BaseModel):
     calculation_note: str = ""
     source_note: str
     rationale: str
+    rating: float | None = None
+    tax_status: Literal["included", "excluded", "unknown"] = "unknown"
+    booking_link: str = ""
+    retrieved_at: str = ""
 
 
 class HotelOptionSummary(BaseModel):
@@ -159,6 +163,10 @@ class HotelOptionSummary(BaseModel):
     calculation_note: str = ""
     source_note: str
     rationale: str
+    rating: float | None = None
+    tax_status: Literal["included", "excluded", "unknown"] = "unknown"
+    booking_link: str = ""
+    retrieved_at: str = ""
     is_selected: bool = False
     is_cheaper_alternative: bool = False
 
@@ -184,6 +192,7 @@ class ValidatedActivitySlot(BaseModel):
     provenance: Provenance
     provenance_kind: ProvenanceKind = "COMPUTED"
     calculation_note: str = ""
+    opening_hours_text: str = "hours unverified"
     activity_note: str
     narrative: str = ""
     contextual_tip: str = ""
@@ -201,6 +210,7 @@ class ValidatedItineraryDay(BaseModel):
     temp_max_c: float | None = None
     temp_min_c: float | None = None
     precip_prob: int | None = None
+    weather_condition: str = ""
     holiday_name: str | None = None
     slots: list[ValidatedActivitySlot]
 

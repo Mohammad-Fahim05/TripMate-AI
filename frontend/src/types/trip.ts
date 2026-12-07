@@ -1,17 +1,6 @@
 export type Provenance = "LIVE" | "ESTIMATE" | "DEMO" | "VERIFIED" | "OSM_ESTIMATE";
 export type ProvenanceKind = "LIVE_API" | "CACHED_API" | "COMPUTED" | "UNAVAILABLE";
 
-export interface DestinationSummary {
-  city_id: string;
-  name: string;
-  state: string;
-  currency: "INR";
-  airport_iata: string;
-  best_seasons: string[];
-  provenance: Provenance;
-  is_verified?: boolean;
-}
-
 export interface AttractionSummary {
   record_id: string;
   city_id: string;
@@ -33,12 +22,18 @@ export interface SessionInfoResponse {
 }
 
 export interface TripPlanCreateRequest {
+  prompt?: string;
+  origin?: string;
   origin_city: string;
+  destination?: string;
   destination_city: string;
   start_date: string;
   end_date: string;
+  passengers?: number;
   num_travelers: number;
+  budget_inr?: string;
   total_budget_inr: string;
+  preferences?: string[];
   stay_tier: "budget" | "midrange" | "comfort";
   transport_preference: "any" | "flight";
   allowed_modes?: "flight"[];
@@ -47,7 +42,7 @@ export interface TripPlanCreateRequest {
   notes: string;
 }
 
-export interface CostLineItem {
+interface CostLineItem {
   key: string;
   label: string;
   amount?: string | null;
@@ -59,7 +54,7 @@ export interface CostLineItem {
   tax_status?: "included" | "excluded" | "unknown";
 }
 
-export interface BudgetBreakdown {
+interface BudgetBreakdown {
   transport_inr: string;
   hotel_inr: string;
   food_inr: string;
@@ -101,7 +96,7 @@ export interface TripPlanCreateResponse {
   preliminary_budget: BudgetSummary;
 }
 
-export interface AgentEventItem {
+interface AgentEventItem {
   id: string;
   agent_name: string;
   step_status: string;
@@ -112,7 +107,7 @@ export interface AgentEventItem {
   created_at: string;
 }
 
-export interface GuardrailAuditEntry {
+interface GuardrailAuditEntry {
   agent_name: string;
   step_status: string;
   attempt: number;
@@ -159,14 +154,22 @@ export interface TransportOption {
   calculation_note?: string;
   source_note: string;
   rationale?: string;
+  airline?: string;
+  flight_number?: string;
+  departure_time?: string;
+  arrival_time?: string;
+  stops?: number | null;
+  booking_link?: string;
+  source?: string;
+  retrieved_at?: string;
 }
 
-export interface ValidatedTransportPlan {
+interface ValidatedTransportPlan {
   option: TransportOption;
   rationale: string;
 }
 
-export interface RankedTransportOption {
+interface RankedTransportOption {
   rank: number;
   option: TransportOption;
   score: string;
@@ -199,9 +202,13 @@ export interface ValidatedHotelPlan {
   calculation_note?: string;
   source_note: string;
   rationale: string;
+  rating?: number | null;
+  tax_status?: "included" | "excluded" | "unknown";
+  booking_link?: string;
+  retrieved_at?: string;
 }
 
-export interface HotelOptionSummary {
+interface HotelOptionSummary {
   record_id: string;
   name: string;
   category: "hotel" | "guest_house" | "hostel";
@@ -220,11 +227,15 @@ export interface HotelOptionSummary {
   distance_is_approximate?: boolean;
   calculation_note?: string;
   rationale: string;
+  rating?: number | null;
+  tax_status?: "included" | "excluded" | "unknown";
+  booking_link?: string;
+  retrieved_at?: string;
   is_selected: boolean;
   is_cheaper_alternative: boolean;
 }
 
-export interface ValidatedActivitySlot {
+interface ValidatedActivitySlot {
   attraction_record_id: string;
   name: string;
   category: string;
@@ -243,6 +254,7 @@ export interface ValidatedActivitySlot {
   distance_source?: "osrm" | "haversine_1.25_fallback";
   distance_is_approximate?: boolean;
   calculation_note?: string;
+  opening_hours_text?: string;
   activity_note: string;
   narrative?: string;
   contextual_tip?: string;
@@ -256,6 +268,7 @@ export interface ValidatedItineraryDay {
   temp_max_c?: number | null;
   temp_min_c?: number | null;
   precip_prob?: number | null;
+  weather_condition?: string;
   holiday_name?: string | null;
   slots: ValidatedActivitySlot[];
 }
@@ -288,7 +301,7 @@ export interface FinalTripPlanPayload {
   provenance_summary: Record<string, Provenance>;
 }
 
-export interface BudgetLever {
+interface BudgetLever {
   lever_id: string;
   kind: "switch_transport" | "downgrade_hotel_tier" | "shorten_trip";
   title: string;
@@ -336,29 +349,4 @@ export interface DayActivityEditItem {
   start_hour: number;
   end_hour: number;
   activity_note: string;
-}
-
-export interface CatalogTierEstimate {
-  tier: "budget" | "midrange" | "comfort";
-  estimated_total_inr: string;
-  min_nightly_rate_inr: string;
-  max_nightly_rate_inr: string;
-  fits_budget: boolean;
-}
-
-export interface CatalogEstimateResponse {
-  origin_city_id: string;
-  origin_city_name: string;
-  destination_city_id: string;
-  destination_city_name: string;
-  nights: number;
-  days: number;
-  travelers: number;
-  budget_inr: string;
-  per_person_per_day_inr: string;
-  recommended_tier: "budget" | "midrange" | "comfort";
-  cheapest_realistic_total_inr: string;
-  fits_cheapest: boolean;
-  warning_message?: string | null;
-  tier_estimates: CatalogTierEstimate[];
 }

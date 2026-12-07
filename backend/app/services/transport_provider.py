@@ -46,6 +46,14 @@ class TransportOption(BaseModel):
     calculation_note: str = ""
     source_note: str
     rationale: str = ""
+    airline: str = ""
+    flight_number: str = ""
+    departure_time: str = ""
+    arrival_time: str = ""
+    stops: int | None = None
+    booking_link: str = ""
+    source: str = ""
+    retrieved_at: str = ""
 
 
 class TransportProvider(Protocol):

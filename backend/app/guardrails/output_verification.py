@@ -222,10 +222,16 @@ def build_hotel_option_summary(
         latitude=record.latitude,
         longitude=record.longitude,
         provenance=record.provenance,
-        provenance_kind="LIVE_API" if eff_nightly > Decimal("0.00") else "UNAVAILABLE",
+        provenance_kind=record.provenance_kind
+        if record.provenance_kind != "UNAVAILABLE"
+        else ("LIVE_API" if eff_nightly > Decimal("0.00") else "UNAVAILABLE"),
         calculation_note=calc_note,
         source_note=record.source_note,
         rationale=rationale,
+        rating=record.rating,
+        tax_status=record.tax_status,
+        booking_link=record.booking_link,
+        retrieved_at=record.retrieved_at,
         is_selected=is_selected,
         is_cheaper_alternative=is_cheaper_alternative,
     )
@@ -388,10 +394,16 @@ def verify_hotel_selection(
             latitude=chosen.latitude,
             longitude=chosen.longitude,
             provenance=chosen.provenance,
-            provenance_kind="LIVE_API" if eff_nightly > Decimal("0.00") else "UNAVAILABLE",
+            provenance_kind=chosen.provenance_kind
+            if chosen.provenance_kind != "UNAVAILABLE"
+            else ("LIVE_API" if eff_nightly > Decimal("0.00") else "UNAVAILABLE"),
             calculation_note=calc_note,
             source_note=chosen.source_note,
             rationale=rationale,
+            rating=chosen.rating,
+            tax_status=chosen.tax_status,
+            booking_link=chosen.booking_link,
+            retrieved_at=chosen.retrieved_at,
         ),
         violations,
     )
@@ -643,6 +655,7 @@ def _apply_day_context_and_rain_order(
         temp_max_c=weather.temp_max_c if weather is not None else None,
         temp_min_c=weather.temp_min_c if weather is not None else None,
         precip_prob=weather.precip_prob if weather is not None else None,
+        weather_condition=weather.condition if weather is not None else "",
         holiday_name=holiday_name,
         slots=enriched_slots,
     )
@@ -735,6 +748,7 @@ def validate_and_build_itinerary(
                 provenance=attraction.provenance,
                 provenance_kind=prov_kind,
                 calculation_note=calc_note,
+                opening_hours_text=attraction.opening_hours_text,
                 activity_note=note_clean,
             )
         )
@@ -808,6 +822,7 @@ def _build_slot_from_record(
         provenance=record.provenance,
         provenance_kind=prov_kind,
         calculation_note=calc_note,
+        opening_hours_text=record.opening_hours_text,
         activity_note=note,
     )
 

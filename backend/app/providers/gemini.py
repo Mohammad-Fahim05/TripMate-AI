@@ -14,6 +14,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.core.decimal_utils import quantize_inr, to_decimal
+from app.core.provider_health import get_provider_health_registry
 from app.guardrails.input_guardrails import (
     sanitize_and_validate_input,
     sanitize_external_place_text,
@@ -274,20 +275,26 @@ class GeminiProvider:
             "generationConfig": generation_config,
         }
         headers = {"x-goog-api-key": self._api_key or "test-key"}
-        if self._http_client is not None:
-            resp = self._http_client.post(
-                url, headers=headers, json=payload, timeout=self._timeout_seconds
-            )
-        else:
-            with httpx.Client(timeout=self._timeout_seconds) as client:
-                resp = client.post(url, headers=headers, json=payload)
-        resp.raise_for_status()
-        body = resp.json()
-        text = str(body["candidates"][0]["content"]["parts"][0]["text"])
-        parsed = json.loads(text)
-        if not isinstance(parsed, dict):
-            raise ValueError("Gemini returned non-object JSON")
-        return parsed
+        registry = get_provider_health_registry()
+        try:
+            if self._http_client is not None:
+                resp = self._http_client.post(
+                    url, headers=headers, json=payload, timeout=self._timeout_seconds
+                )
+            else:
+                with httpx.Client(timeout=self._timeout_seconds) as client:
+                    resp = client.post(url, headers=headers, json=payload)
+            resp.raise_for_status()
+            body = resp.json()
+            text = str(body["candidates"][0]["content"]["parts"][0]["text"])
+            parsed = json.loads(text)
+            if not isinstance(parsed, dict):
+                raise ValueError("Gemini returned non-object JSON")
+            registry.record_success("gemini")
+            return parsed
+        except Exception as exc:
+            registry.record_error("gemini", str(exc))
+            raise
 
     @staticmethod
     def _validate_and_ground_itinerary(

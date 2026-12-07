@@ -11,13 +11,17 @@ from datetime import UTC, datetime
 from typing import Literal
 
 ProviderKey = Literal[
-    "serpapi",
+    "gemini",
+    "serpapi_flights",
+    "serpapi_hotels",
     "geoapify",
     "open_meteo",
 ]
 
 PROVIDER_KEYS: tuple[ProviderKey, ...] = (
-    "serpapi",
+    "gemini",
+    "serpapi_flights",
+    "serpapi_hotels",
     "geoapify",
     "open_meteo",
 )

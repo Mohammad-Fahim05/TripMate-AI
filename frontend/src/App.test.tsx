@@ -10,7 +10,6 @@ import { buildHotelBookingUrl, buildTransportBookingUrl } from "./utils/bookingL
 import { buildTripIcsContent } from "./utils/calendarExport";
 import type { HealthResponse } from "./types/health";
 import type {
-  DestinationSummary,
   TripPlanDetailResponse,
   TripPlanSummaryItem,
 } from "./types/trip";
@@ -20,42 +19,15 @@ const MOCK_HEALTH: HealthResponse = {
   app_name: "TripMate AI",
   version: "0.1.0",
   environment: "development",
-  data_mode: "catalog",
+  data_mode: "fixture",
   default_currency: "INR",
   llm_provider: "fake",
+  remaining_serpapi_quota: 240,
+  serpapi_monthly_used: 0,
+  serpapi_monthly_limit: 240,
   request_id: "req-ui-001",
   timestamp_utc: "2026-12-03T05:00:00Z",
 };
-
-const MOCK_DESTINATIONS: DestinationSummary[] = [
-  {
-    city_id: "delhi",
-    name: "Delhi",
-    state: "Delhi",
-    currency: "INR",
-    airport_iata: "DEL",
-    best_seasons: ["October"],
-    provenance: "ESTIMATE",
-  },
-  {
-    city_id: "jaipur",
-    name: "Jaipur",
-    state: "Rajasthan",
-    currency: "INR",
-    airport_iata: "JAI",
-    best_seasons: ["November"],
-    provenance: "ESTIMATE",
-  },
-  {
-    city_id: "goa",
-    name: "Goa",
-    state: "Goa",
-    currency: "INR",
-    airport_iata: "GOI",
-    best_seasons: ["December"],
-    provenance: "ESTIMATE",
-  },
-];
 
 const MOCK_PLAN_DETAIL: TripPlanDetailResponse = {
   id: "plan-1",
@@ -339,13 +311,10 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("renders TraveLand sections, consumer copy, destination quick-select, and validates missing dates", async () => {
+  it("renders free-text any-city planner, NL prompt toggle, consumer copy, and validates missing dates", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url =
         typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (url.endsWith("/api/v1/destinations")) {
-        return Promise.resolve(new Response(JSON.stringify(MOCK_DESTINATIONS), { status: 200 }));
-      }
       if (url.endsWith("/api/v1/plans")) {
         return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
       }
@@ -360,36 +329,34 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       })
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Curated routes, transparent INR estimates, and day-by-day itineraries/i)
+      screen.getByText(/Real flight & hotel quotes, Geoapify attractions, and Open-Meteo weather/i)
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Plan Trip" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Destinations" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /How It Works/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Data & Trust/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Destinations" })).not.toBeInTheDocument();
     expect(screen.queryByText(/LangGraph|FastAPI|SQLite|Python Decimal/i)).not.toBeInTheDocument();
     expect(
       screen.getByText("Plan smart, budget-checked trips across India.")
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Session data is stored anonymously via browser cookie and can be deleted anytime. When live AI providers are enabled, trip notes are processed to generate itineraries."
-      )
-    ).toBeInTheDocument();
 
-    // Destination City input accepts Indian cities directly without legacy DestinationsSection cards
+    // Destination City accepts any city freely without 8-city dropdown restriction
     const destInput = screen.getByLabelText<HTMLInputElement>("Destination City");
-    fireEvent.change(destInput, { target: { value: "Goa" } });
-    expect(destInput.value).toBe("Goa");
-
-    // Typing another Indian city shows Live Map Data · Estimate badge
-    fireEvent.change(destInput, { target: { value: "Mumbai" } });
-    expect(screen.getAllByText("Live Map Data · Estimate").length).toBeGreaterThanOrEqual(1);
+    fireEvent.change(destInput, { target: { value: "Kochi" } });
+    expect(destInput.value).toBe("Kochi");
 
     // Submitting without dates shows inline validation instead of silently defaulting
     fireEvent.click(screen.getByRole("button", { name: "Plan Trip" }));
     expect(
       await screen.findByText(/please select both a start date and an end date/i)
     ).toBeInTheDocument();
+
+    // Toggle to Natural-Language Prompt mode
+    fireEvent.click(screen.getByRole("button", { name: /Describe in Plain Text/i }));
+    const promptArea = screen.getByLabelText<HTMLTextAreaElement>("Trip Prompt");
+    expect(promptArea).toBeInTheDocument();
+    fireEvent.change(promptArea, {
+      target: { value: "Plan Delhi to Kochi 2026-12-20 to 2026-12-23 for 2 travelers under 35000 INR" },
+    });
+    expect(promptArea.value).toContain("Kochi");
   });
 
   it("applies exponential polling backoff and renders actionable error banners with Retry", async () => {
@@ -409,9 +376,6 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
         typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       const method = init?.method ?? "GET";
 
-      if (url.endsWith("/api/v1/destinations")) {
-        return Promise.resolve(new Response(JSON.stringify(MOCK_DESTINATIONS), { status: 200 }));
-      }
       if (url.endsWith("/api/v1/plans") && method === "GET") {
         return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
       }
@@ -517,7 +481,7 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     });
 
     render(<App />);
-    await screen.findAllByText("Verified Catalog");
+    await screen.findByLabelText("Start Date");
 
     fireEvent.change(screen.getByLabelText("Start Date"), { target: { value: "2026-12-10" } });
     fireEvent.change(screen.getByLabelText("End Date"), { target: { value: "2026-12-12" } });
@@ -655,9 +619,6 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       if (url.endsWith("/api/v1/health")) {
         return Promise.resolve(new Response(JSON.stringify(MOCK_HEALTH), { status: 200 }));
       }
-      if (url.endsWith("/api/v1/destinations")) {
-        return Promise.resolve(new Response(JSON.stringify(MOCK_DESTINATIONS), { status: 200 }));
-      }
       if (url.endsWith("/api/v1/destinations/jaipur/attractions")) {
         return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
       }
@@ -734,12 +695,10 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
         "Estimates only — verify fares, schedules, and entry fees before booking."
       )
     ).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Trip Cost Estimate" })).toBeInTheDocument();
-    expect(
-      screen.getByText(/Based on typical local rates · Reviewed Dec 2026/i)
-    ).toBeInTheDocument();
-    expect(screen.getByText(/Range: ₹8,613 – ₹11,006/i)).toBeInTheDocument();
-    expect(screen.getByText(/Contingency \(10%\)/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Budget Summary" })).toBeInTheDocument();
+    expect(screen.getByText(/Verified Subtotal \(Flights \+ Hotel\)/i)).toBeInTheDocument();
+    expect(screen.getAllByText("Not Available").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/Contingency Buffer \(10%\)/i)).toBeInTheDocument();
     expect(screen.getByText(/₹10,430 under your ₹20,000 budget/i)).toBeInTheDocument();
     expect(screen.getByText("Amer Fort")).toBeInTheDocument();
     expect(screen.getByText("Free")).toBeInTheDocument();
@@ -796,20 +755,22 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     fireEvent.change(screen.getByLabelText("Total Budget (INR)"), { target: { value: "2000" } });
     fireEvent.click(screen.getByRole("button", { name: "Plan Trip" }));
 
-    expect(await screen.findByText(/low-budget feasibility warning/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Budget Below Verified Quotes/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue Anyway" })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalled();
   });
 
-  it("supports pre-submit budget estimate, smart tier selection, and instant hotel switching", async () => {
+  it("displays SerpApi hotel rating, tax status, booking link, and supports instant hotel switching", async () => {
     const planWithHotels: TripPlanDetailResponse = {
       ...MOCK_PLAN_DETAIL,
       plan: {
         ...MOCK_PLAN_DETAIL.plan,
         hotel: {
           ...MOCK_PLAN_DETAIL.plan.hotel,
-          min_nightly_rate_inr: "855.00",
-          max_nightly_rate_inr: "1093.00",
+          rating: 4.6,
+          tax_status: "excluded",
+          booking_link: "https://example.com/hotel/moustache",
+          provenance_kind: "LIVE_API",
         },
         hotel_options: [
           {
@@ -819,10 +780,14 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
             tier: "budget",
             neighborhood: "MI Road",
             nightly_rate_inr: "950.00",
-            min_nightly_rate_inr: "855.00",
-            max_nightly_rate_inr: "1093.00",
+            min_nightly_rate_inr: "950.00",
+            max_nightly_rate_inr: "950.00",
             total_hotel_inr: "1900.00",
-            provenance: "ESTIMATE",
+            provenance: "LIVE",
+            provenance_kind: "LIVE_API",
+            rating: 4.6,
+            tax_status: "excluded",
+            booking_link: "https://example.com/hotel/moustache",
             rationale: "Budget stay near MI Road.",
             is_selected: true,
             is_cheaper_alternative: false,
@@ -834,10 +799,14 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
             tier: "budget",
             neighborhood: "Hathroi Fort",
             nightly_rate_inr: "1200.00",
-            min_nightly_rate_inr: "1080.00",
-            max_nightly_rate_inr: "1380.00",
+            min_nightly_rate_inr: "1200.00",
+            max_nightly_rate_inr: "1200.00",
             total_hotel_inr: "2400.00",
-            provenance: "ESTIMATE",
+            provenance: "LIVE",
+            provenance_kind: "LIVE_API",
+            rating: 4.8,
+            tax_status: "included",
+            booking_link: "https://example.com/hotel/pearl",
             rationale: "Heritage stay near station.",
             is_selected: false,
             is_cheaper_alternative: true,
@@ -880,59 +849,8 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       if (url.endsWith("/api/v1/health")) {
         return Promise.resolve(new Response(JSON.stringify(MOCK_HEALTH), { status: 200 }));
       }
-      if (url.endsWith("/api/v1/destinations")) {
-        return Promise.resolve(new Response(JSON.stringify(MOCK_DESTINATIONS), { status: 200 }));
-      }
       if (url.endsWith("/api/v1/destinations/jaipur/attractions")) {
         return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
-      }
-      if (url.includes("/api/v1/catalog/estimate")) {
-        const isLow = /[?&]budget_inr=2000(?:&|$)/.test(url);
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              origin_city_id: "delhi",
-              origin_city_name: "Delhi",
-              destination_city_id: "jaipur",
-              destination_city_name: "Jaipur",
-              nights: 2,
-              days: 3,
-              travelers: 2,
-              budget_inr: isLow ? "2000.00" : "20000.00",
-              per_person_per_day_inr: isLow ? "333.33" : "3333.33",
-              recommended_tier: isLow ? "budget" : "comfort",
-              cheapest_realistic_total_inr: "8500.00",
-              fits_cheapest: !isLow,
-              warning_message: isLow
-                ? "Budget ₹2000.00 is ₹6500.00 below the cheapest realistic estimate (₹8500.00)."
-                : null,
-              tier_estimates: [
-                {
-                  tier: "budget",
-                  estimated_total_inr: "8500.00",
-                  min_nightly_rate_inr: "900.00",
-                  max_nightly_rate_inr: "1200.00",
-                  fits_budget: !isLow,
-                },
-                {
-                  tier: "midrange",
-                  estimated_total_inr: "12000.00",
-                  min_nightly_rate_inr: "2000.00",
-                  max_nightly_rate_inr: "3000.00",
-                  fits_budget: !isLow,
-                },
-                {
-                  tier: "comfort",
-                  estimated_total_inr: "18500.00",
-                  min_nightly_rate_inr: "4000.00",
-                  max_nightly_rate_inr: "6000.00",
-                  fits_budget: !isLow,
-                },
-              ],
-            }),
-            { status: 200 }
-          )
-        );
       }
       if (url.endsWith("/api/v1/sessions/current")) {
         return Promise.resolve(
@@ -985,20 +903,13 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
 
     render(<App />);
 
-    // Auto-tier selects comfort when ₹20,000 budget fits comfort estimate
+    // Renders SerpApi hotel metadata (rating, tax status, booking source link) and cheaper alternative
     await waitFor(() => {
-      expect(screen.getByLabelText<HTMLSelectElement>("Hotel Tier").value).toBe("comfort");
+      expect(screen.getAllByText(/★ 4\.6/i).length).toBeGreaterThanOrEqual(1);
     });
-
-    // Lowering budget to ₹2,000 shows pre-submit warning banner and reverts auto-tier to budget
-    fireEvent.change(screen.getByLabelText("Total Budget (INR)"), { target: { value: "2000" } });
-    expect(await screen.findByTestId("precheck-budget-banner")).toBeInTheDocument();
-    expect(screen.getByText(/cheapest realistic estimate/i)).toBeInTheDocument();
-
-    // Hotel switcher renders cheaper alternative and switches cleanly via PATCH /hotel
-    await waitFor(() => {
-      expect(screen.getByText("Cheaper alternative")).toBeInTheDocument();
-    });
+    expect(screen.getAllByText(/Before taxes & fees/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Taxes included/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("Cheaper alternative")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Select hotel Pearl Palace Heritage htl_jai_02" }));
     await waitFor(() => {
       expect(screen.getAllByText(/₹10,120/i).length).toBeGreaterThanOrEqual(1);
@@ -1016,9 +927,6 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
 
       if (url.endsWith("/api/v1/health")) {
         return Promise.resolve(new Response(JSON.stringify(MOCK_HEALTH), { status: 200 }));
-      }
-      if (url.endsWith("/api/v1/destinations")) {
-        return Promise.resolve(new Response(JSON.stringify(MOCK_DESTINATIONS), { status: 200 }));
       }
       if (url.endsWith("/api/v1/destinations/jaipur/attractions")) {
         return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
@@ -1276,23 +1184,15 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     expect(revokeObjectUrlMock).toHaveBeenCalledWith("blob:mock-ics-url");
   });
 
-  it("renders calm fallback data banner and approximate road distance badge", () => {
+  it("renders calm fallback data banner and hours unverified Geoapify badge", () => {
     const queryClient = new QueryClient();
     const fallbackDetail: TripPlanDetailResponse = {
       ...MOCK_PLAN_DETAIL,
       plan: {
         ...MOCK_PLAN_DETAIL.plan,
-        transport: {
-          ...MOCK_PLAN_DETAIL.plan.transport,
-          option: {
-            ...MOCK_PLAN_DETAIL.plan.transport.option,
-            distance_source: "haversine_1.25_fallback",
-            distance_is_approximate: true,
-          },
-        },
         data_notices: [
-          "Live attraction data temporarily unavailable — showing verified catalog fallback.",
-          "Live OSM venues included; opening hours unconfirmed.",
+          "SerpApi quota reached; showing cached flight quotes.",
+          "Opening hours for some Geoapify attractions are unverified; confirm gate timings locally.",
         ],
       },
     };
@@ -1304,11 +1204,11 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     );
 
     expect(
-      screen.getByText(/Live attraction data temporarily unavailable — showing verified catalog fallback\./i)
+      screen.getByText(/SerpApi quota reached; showing cached flight quotes\./i)
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Live OSM venues included; opening hours unconfirmed\./i)
+      screen.getByText(/Opening hours for some Geoapify attractions are unverified/i)
     ).toBeInTheDocument();
-    expect(screen.getByText("Approximate road distance")).toBeInTheDocument();
+    expect(screen.getAllByText("hours unverified").length).toBeGreaterThanOrEqual(1);
   });
 });

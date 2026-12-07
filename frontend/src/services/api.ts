@@ -1,9 +1,7 @@
 import type { ApiErrorPayload } from "../types/health";
 import type {
   AttractionSummary,
-  CatalogEstimateResponse,
   DayActivityEditItem,
-  DestinationSummary,
   PlanningJobResponse,
   SessionInfoResponse,
   TripPlanCreateRequest,
@@ -62,18 +60,6 @@ async function parseErrorResponse(response: Response, fallbackMessage: string): 
   }
 
   throw new ApiClientError(message, response.status, code, requestId, details);
-}
-
-export async function fetchDestinations(): Promise<DestinationSummary[]> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/destinations`, {
-    method: "GET",
-    headers: { Accept: "application/json" },
-    credentials: "include",
-  });
-  if (!response.ok) {
-    return parseErrorResponse(response, "Failed to load destinations.");
-  }
-  return (await response.json()) as DestinationSummary[];
 }
 
 export async function fetchCityAttractions(cityId: string): Promise<AttractionSummary[]> {
@@ -280,46 +266,6 @@ export async function switchPlanHotel(
     return parseErrorResponse(response, "Failed to switch hotel option.");
   }
   return (await response.json()) as TripPlanDetailResponse;
-}
-
-export async function fetchCatalogEstimate(params: {
-  originCity: string;
-  destinationCity: string;
-  nights: number;
-  travelers: number;
-  budgetInr: number;
-  transportPreference?: string;
-}): Promise<CatalogEstimateResponse | null> {
-  try {
-    const query = new URLSearchParams({
-      origin_city: params.originCity,
-      destination_city: params.destinationCity,
-      nights: String(params.nights),
-      travelers: String(params.travelers),
-      budget_inr: String(params.budgetInr),
-      transport_preference: params.transportPreference ?? "any",
-    });
-    const response = await fetch(
-      `${API_BASE_URL}/api/v1/catalog/estimate?${query.toString()}`,
-      {
-        method: "GET",
-        headers: { Accept: "application/json" },
-      }
-    );
-    if (!response.ok) {
-      return null;
-    }
-    const payload = (await response.json()) as Partial<CatalogEstimateResponse>;
-    if (
-      typeof payload.recommended_tier !== "string" ||
-      !Array.isArray(payload.tier_estimates)
-    ) {
-      return null;
-    }
-    return payload as CatalogEstimateResponse;
-  } catch {
-    return null;
-  }
 }
 
 export async function applyBudgetLever(

@@ -49,6 +49,7 @@ from app.schemas.plans import (
 from app.schemas.trip import BudgetSummary, TripProfile
 from app.services.budget_service import build_budget_options_response, compute_budget_levers
 from app.services.context_providers import DailyWeatherForecast, TripContextProvider
+from app.services.provider_pipeline import GroundedTripResources, resolve_trip_grounding
 from app.services.transport_provider import TransportProvider
 
 logger = logging.getLogger("tripmate.planning")
@@ -70,7 +71,8 @@ def run_planning_job(
     settings: Settings,
     session_factory: sessionmaker[Any],
     catalog: TripCatalog,
-    transport_provider: TransportProvider,
+    transport_provider: TransportProvider | None = None,
+    grounded_resources: GroundedTripResources | None = None,
     checkpointer_manager: CheckpointerManager,
     fake_scenario: FakeScenario = "valid",
     daily_tracker: DailyTokenTracker | None = None,
@@ -130,16 +132,45 @@ def run_planning_job(
         llm_client = build_llm_client(
             settings, fake_scenario=fake_scenario, daily_tracker=tracker
         )
-        resolved_context_provider = context_provider or TripContextProvider(
-            offline_mode=(settings.data_mode != "live")
+        resolved_resources = grounded_resources
+        if resolved_resources is None and not catalog.cities:
+            resolved_resources = resolve_trip_grounding(
+                origin_query=profile.origin_city_name,
+                destination_query=profile.destination_city_name,
+                start_date=profile.start_date,
+                end_date=profile.end_date,
+                num_travelers=profile.num_travelers,
+                settings=settings,
+                session_factory=session_factory,
+            )
+
+        effective_catalog = (
+            resolved_resources.catalog if resolved_resources is not None else catalog
+        )
+        effective_day_context = (
+            resolved_resources.day_context if resolved_resources is not None else None
+        )
+        resolved_context_provider = (
+            None
+            if effective_day_context is not None
+            else (
+                context_provider
+                or TripContextProvider(offline_mode=(settings.data_mode != "live"))
+            )
         )
         final_plan, _events = execute_trip_planning_graph(
             session_id=session_id,
             job_id=job_id,
             profile=profile,
             sanitized_notes=sanitized_notes,
-            catalog=catalog,
+            catalog=effective_catalog,
             transport_provider=transport_provider,
+            raw_transport_options=(
+                resolved_resources.transport_options if resolved_resources is not None else None
+            ),
+            data_notices=(
+                resolved_resources.data_notices if resolved_resources is not None else None
+            ),
             llm_client=llm_client,
             checkpointer=checkpointer_manager.saver,
             max_llm_calls=settings.max_llm_calls_per_job,
@@ -147,6 +178,7 @@ def run_planning_job(
             max_itinerary_revisions=settings.max_itinerary_revisions,
             on_event=record_event,
             context_provider=resolved_context_provider,
+            day_context=effective_day_context,
         )
 
         with session_factory() as finish_db:
@@ -268,17 +300,23 @@ def _recompute_plan_financials(
         plan.hotel.min_nightly_rate_inr = min_n
         plan.hotel.max_nightly_rate_inr = max_n
     dest_city = catalog.cities_by_id.get(plan.destination_city_id)
-    plan.hotel_options = build_hotel_options_list(
-        selected=plan.hotel,
-        candidates=city_hotels,
-        requested_tier=plan.hotel.tier,
-        start_date=plan.start_date,
-        is_over_budget=not updated_budget.is_feasible,
-        low_multiplier=low_mult,
-        high_multiplier=high_mult,
-        center_lat=dest_city.latitude if dest_city else None,
-        center_lng=dest_city.longitude if dest_city else None,
-    )
+    if city_hotels:
+        plan.hotel_options = build_hotel_options_list(
+            selected=plan.hotel,
+            candidates=city_hotels,
+            requested_tier=plan.hotel.tier,
+            start_date=plan.start_date,
+            is_over_budget=not updated_budget.is_feasible,
+            low_multiplier=low_mult,
+            high_multiplier=high_mult,
+            center_lat=dest_city.latitude if dest_city else None,
+            center_lng=dest_city.longitude if dest_city else None,
+        )
+    elif plan.hotel_options:
+        plan.hotel_options = [
+            opt.model_copy(update={"is_selected": opt.record_id == plan.hotel.record_id})
+            for opt in plan.hotel_options
+        ]
     return plan
 
 
@@ -297,9 +335,12 @@ def _build_validated_hotel_from_record(
     max_n = eff_nightly
     total_hotel = quantize_inr(Decimal(rooms_req) * eff_nightly * Decimal(nights))
     calc_note = f"{rooms_req} room(s) × {nights} night(s) × ₹{eff_nightly}/night"
+    prov_kind = getattr(hotel_rec, "provenance_kind", "UNAVAILABLE")
+    if prov_kind == "UNAVAILABLE" and eff_nightly > Decimal("0.00"):
+        prov_kind = "LIVE_API"
     return ValidatedHotelPlan(
         record_id=hotel_rec.record_id,
-        city_id=hotel_rec.city_id,
+        city_id=getattr(hotel_rec, "city_id", plan.destination_city_id),
         name=hotel_rec.name,
         category=hotel_rec.category,
         tier=hotel_rec.tier,
@@ -313,13 +354,17 @@ def _build_validated_hotel_from_record(
         rooms_required=rooms_req,
         nights=nights,
         total_hotel_inr=total_hotel,
-        latitude=hotel_rec.latitude,
-        longitude=hotel_rec.longitude,
+        latitude=getattr(hotel_rec, "latitude", plan.hotel.latitude),
+        longitude=getattr(hotel_rec, "longitude", plan.hotel.longitude),
         provenance=hotel_rec.provenance,
-        provenance_kind="LIVE_API" if eff_nightly > Decimal("0.00") else "UNAVAILABLE",
+        provenance_kind=prov_kind,
         calculation_note=calc_note,
-        source_note=hotel_rec.source_note,
+        source_note=getattr(hotel_rec, "source_note", ""),
         rationale=rationale,
+        rating=getattr(hotel_rec, "rating", None),
+        tax_status=getattr(hotel_rec, "tax_status", "unknown"),
+        booking_link=getattr(hotel_rec, "booking_link", ""),
+        retrieved_at=getattr(hotel_rec, "retrieved_at", ""),
     )
 
 
@@ -618,7 +663,9 @@ def switch_plan_hotel(
         (item for item in plan.hotel_options if item.record_id == record_id),
         None,
     )
-    hotel_rec = next((h for h in city_hotels if h.record_id == record_id), None)
+    hotel_rec: Any = next((h for h in city_hotels if h.record_id == record_id), None)
+    if hotel_rec is None:
+        hotel_rec = option_match
     if hotel_rec is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

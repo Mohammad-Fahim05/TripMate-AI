@@ -8,13 +8,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.core.decimal_utils import quantize_inr, to_decimal
 from app.schemas.catalog import Provenance
+from app.schemas.catalog import ProvenanceKind as ProvenanceKind
 
 StayTier = Literal["budget", "midrange", "comfort"]
 TransportMode = Literal["flight"]
 TransportPreference = Literal["any", "flight"]
 TravelPace = Literal["relaxed", "balanced", "packed"]
 FeasibilityStatus = Literal["feasible", "tight", "insufficient"]
-ProvenanceKind = Literal["LIVE_API", "CACHED_API", "COMPUTED", "UNAVAILABLE"]
 
 
 class TripProfile(BaseModel):

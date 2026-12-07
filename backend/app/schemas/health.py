@@ -25,5 +25,8 @@ class HealthResponse(BaseModel):
     default_currency: Literal["INR"]
     llm_provider: Literal["fake", "gemini"]
     providers: dict[str, ProviderHealthStatus] = Field(default_factory=dict)
+    remaining_serpapi_quota: int = 240
+    serpapi_monthly_used: int = 0
+    serpapi_monthly_limit: int = 240
     request_id: str | None = Field(default=None)
     timestamp_utc: datetime

@@ -3,9 +3,7 @@ import { useEffect, useRef } from "react";
 import {
   applyBudgetLever,
   deleteCurrentSession,
-  fetchCatalogEstimate,
   fetchCityAttractions,
-  fetchDestinations,
   fetchJobStatus,
   fetchSessionPlans,
   fetchTripPlan,
@@ -17,49 +15,13 @@ import {
 } from "../services/api";
 import type {
   AttractionSummary,
-  CatalogEstimateResponse,
   DayActivityEditItem,
-  DestinationSummary,
   PlanningJobResponse,
   TripPlanCreateRequest,
   TripPlanCreateResponse,
   TripPlanDetailResponse,
   TripPlanSummaryItem,
 } from "../types/trip";
-
-export function useCatalogEstimate(params: {
-  originCity: string;
-  destinationCity: string;
-  nights: number;
-  travelers: number;
-  budgetInr: number;
-  transportPreference: string;
-  enabled: boolean;
-}) {
-  return useQuery<CatalogEstimateResponse | null, Error>({
-    queryKey: [
-      "catalog-estimate",
-      params.originCity,
-      params.destinationCity,
-      params.nights,
-      params.travelers,
-      params.budgetInr,
-      params.transportPreference,
-    ],
-    queryFn: () => fetchCatalogEstimate(params),
-    enabled: params.enabled,
-    staleTime: 10_000,
-    retry: false,
-  });
-}
-
-export function useDestinations() {
-  return useQuery<DestinationSummary[], Error>({
-    queryKey: ["destinations"],
-    queryFn: fetchDestinations,
-    retry: false,
-  });
-}
 
 export function useCityAttractions(cityId: string | null) {
   return useQuery<AttractionSummary[], Error>({

@@ -53,6 +53,7 @@ class DailyWeatherForecast:
     temp_max_c: float | None = None
     temp_min_c: float | None = None
     precip_prob: int | None = None
+    condition: str = "Clear"
 
     @property
     def is_rainy(self) -> bool:

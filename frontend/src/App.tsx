@@ -8,7 +8,6 @@ import { TripPlanResult } from "./components/TripPlanResult";
 import { TripPlannerForm } from "./components/TripPlannerForm";
 import {
   useDeleteCurrentSession,
-  useDestinations,
   useJobPolling,
   useSessionPlans,
   useSubmitTripPlan,
@@ -28,7 +27,6 @@ function AppShell() {
   const [deleteSuccessMessage, setDeleteSuccessMessage] = useState<string | null>(null);
   const resultRef = useRef<HTMLDivElement | null>(null);
 
-  const destinationsQuery = useDestinations();
   const sessionPlansQuery = useSessionPlans();
   const submitMutation = useSubmitTripPlan();
   const deleteSessionMutation = useDeleteCurrentSession();
@@ -123,13 +121,12 @@ function AppShell() {
               <span className="text-[#EEC41E]">Budget-Checked</span> India Trip in Minutes
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-slate-100 sm:text-base">
-              Curated routes, transparent INR estimates, and day-by-day itineraries tailored to
-              your pace.
+              Real flight &amp; hotel quotes, Geoapify attractions, and Open-Meteo weather with
+              honest INR totals.
             </p>
           </div>
 
           <TripPlannerForm
-            destinations={destinationsQuery.data ?? []}
             destinationCity={destinationCity}
             onDestinationCityChange={setDestinationCity}
             isSubmitting={submitMutation.isPending}

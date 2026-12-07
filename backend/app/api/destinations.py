@@ -7,9 +7,11 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel
 
 from app.agents.place_provider import CityNotFoundError, PlaceProvider
+from app.core.config import Settings
 from app.schemas.catalog import Provenance, TripCatalog
 from app.schemas.plans import CatalogEstimateResponse, DestinationSummary
 from app.services.budget_service import estimate_trip_precheck
+from app.services.provider_pipeline import resolve_city_catalog_via_geoapify
 
 router = APIRouter(prefix="/api/v1", tags=["destinations"])
 
@@ -18,6 +20,24 @@ def _catalog_with_cities(
     request: Request, *city_queries: str, raise_on_not_found: bool = False
 ) -> TripCatalog:
     base_catalog: TripCatalog = request.app.state.catalog
+    if base_catalog.cities:
+        return base_catalog
+    dest_query = city_queries[-1] if city_queries else ""
+    orig_query = city_queries[0] if len(city_queries) > 1 else None
+    if dest_query:
+        try:
+            settings: Settings = request.app.state.settings
+            return resolve_city_catalog_via_geoapify(
+                destination_query=dest_query,
+                origin_query=orig_query,
+                settings=settings,
+                session_factory=getattr(request.app.state, "session_factory", None),
+                geoapify_provider=getattr(request.app.state, "geoapify_provider", None),
+            )
+        except Exception as exc:
+            if raise_on_not_found:
+                raise CityNotFoundError(str(exc)) from exc
+            return base_catalog
     place_provider: PlaceProvider | None = getattr(request.app.state, "place_provider", None)
     if place_provider is None:
         return base_catalog

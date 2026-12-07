@@ -1,10 +1,9 @@
-"""Sprint 4 unit tests: token-budget failover, timeout handling, Nginx CSP, freshness & evals."""
+"""Sprint 4 hardening tests: token-budget failover, timeout handling, Nginx CSP & evals."""
 
 from __future__ import annotations
 
 import json
 import re
-from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -12,8 +11,7 @@ from typing import Any
 import httpx
 import pytest
 from scripts.run_evals import run_all_scenarios
-from scripts.validate_data import check_data_freshness
-from scripts.validate_data import main as validate_data_main
+from tests.conftest import build_fixture_grounding
 
 from app.agents.graph import execute_trip_planning_graph
 from app.agents.llm_provider import (
@@ -27,9 +25,7 @@ from app.db.checkpointer import CheckpointerManager
 from app.guardrails.input_guardrails import TokenBudgetExceededError
 from app.guardrails.output_verification import parse_with_schema_retry
 from app.schemas.agents import TransportSelectionOutput
-from app.services.catalog_service import load_and_validate_catalog
 from app.services.request_parser import parse_trip_request
-from app.services.transport_provider import LocalTransportProvider
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 
@@ -39,8 +35,6 @@ def test_token_budget_exceeded_fails_over_deterministically_without_crash(
 ) -> None:
     budget = JobTokenBudget(max_tokens=200)
     fake = FakeLLM(scenario="valid", token_budget=budget)
-
-    # First call consumes ~80-120 tokens, second call exceeds 200 and stops immediately
     calls = 0
 
     def invoke_fn(_feedback: str | None) -> str:
@@ -53,7 +47,7 @@ def test_token_budget_exceeded_fails_over_deterministically_without_crash(
                 user_data={
                     "transport_preference": "any",
                     "candidates": [
-                        {"record_id": "trn_del_jai", "mode": "train", "label": "Shatabdi"}
+                        {"record_id": "flight_del_jai", "mode": "flight", "label": "IndiGo"}
                     ],
                 },
             )
@@ -70,8 +64,7 @@ def test_token_budget_exceeded_fails_over_deterministically_without_crash(
     assert fallback_out is None
     assert second_viol == ["token_budget_exceeded:attempt_1"]
 
-    # Full 4-agent graph run with tight token budget (700 tokens) hits deterministic fallbacks
-    catalog = load_and_validate_catalog()
+    grounded = build_fixture_grounding("Delhi", "Jaipur")
     parsed = parse_trip_request(
         {
             "origin_city": "Delhi",
@@ -79,9 +72,9 @@ def test_token_budget_exceeded_fails_over_deterministically_without_crash(
             "start_date": "2026-12-10",
             "end_date": "2026-12-12",
             "num_travelers": 2,
-            "total_budget_inr": "25000",
+            "total_budget_inr": "35000",
         },
-        catalog,
+        grounded.catalog,
     )
     constrained_client = FakeLLM(scenario="valid", max_tokens_per_job=700)
     checkpointer = CheckpointerManager(str(tmp_path / "token_budget.db"))
@@ -91,11 +84,13 @@ def test_token_budget_exceeded_fails_over_deterministically_without_crash(
             job_id="job-tok-1",
             profile=parsed,
             sanitized_notes="",
-            catalog=catalog,
-            transport_provider=LocalTransportProvider(),
+            catalog=grounded.catalog,
+            raw_transport_options=grounded.transport_options,
+            data_notices=grounded.data_notices,
             llm_client=constrained_client,
             checkpointer=checkpointer.saver,
             max_llm_calls=12,
+            day_context=grounded.day_context,
         )
     finally:
         checkpointer.close()
@@ -167,6 +162,7 @@ def test_real_llm_client_timeout_and_usage_tracking() -> None:
     assert gen_cfg["thinkingConfig"] == {"thinkingLevel": "MINIMAL"}
 
     settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
         llm_provider="fake",
         max_tokens_per_job=2500,
         llm_request_timeout_seconds=7.5,
@@ -190,44 +186,6 @@ def test_nginx_csp_allows_openstreetmap_tiles_and_data_uris() -> None:
     assert "https://*.tile.openstreetmap.org" in img_src
 
 
-def test_data_freshness_warns_when_records_exceed_90_days(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    catalog = load_and_validate_catalog()
-    # Fresh check on current review date -> 0 warnings
-    assert check_data_freshness(catalog, max_age_days=90, reference_date=date(2026, 12, 3)) == []
-
-    # 95 days later -> every record exceeds 90 days
-    stale = check_data_freshness(catalog, max_age_days=90, reference_date=date(2027, 3, 8))
-    assert len(stale) > 0
-    assert "95 days > 90 days" in stale[0]
-
-    # End-to-end CLI fixture with an old date emits WARNING to stderr cleanly with exit 0
-    data_dir = ROOT_DIR / "data"
-    for sub in ("cities", "hotels", "attractions"):
-        (tmp_path / sub).mkdir(parents=True, exist_ok=True)
-    for rel in (
-        "cities/cities.json",
-        "hotels/hotels.json",
-        "attractions/attractions.json",
-        "route_data.json",
-        "transport_options.json",
-        "cost_assumptions.json",
-    ):
-        (tmp_path / rel).write_text((data_dir / rel).read_text(encoding="utf-8"), encoding="utf-8")
-
-    cities = json.loads((tmp_path / "cities/cities.json").read_text(encoding="utf-8"))
-    cities[0]["last_reviewed"] = "2025-01-01"
-    (tmp_path / "cities/cities.json").write_text(json.dumps(cities), encoding="utf-8")
-
-    with pytest.warns(UserWarning, match="Stale data"):
-        exit_code = validate_data_main(["--data-dir", str(tmp_path), "--max-age-days", "90"])
-    assert exit_code == 0
-    captured = capsys.readouterr()
-    assert "WARNING: Stale data" in captured.err
-    assert "stale_warnings=1" in captured.out
-
-
 def test_eval_harness_reports_retry_fallback_grounding_tokens_and_p95(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -241,17 +199,17 @@ def test_eval_harness_reports_retry_fallback_grounding_tokens_and_p95(
       start_date: "2026-12-10"
       end_date: "2026-12-12"
       num_travelers: 2
-      total_budget_inr: "25000"
+      total_budget_inr: "35000"
     fake_scenario: valid
     expected_outcome: completed
   - id: mini_hallucinated
     request:
       origin_city: Delhi
-      destination_city: Varanasi
+      destination_city: Kochi
       start_date: "2026-12-10"
       end_date: "2026-12-12"
       num_travelers: 2
-      total_budget_inr: "30000"
+      total_budget_inr: "40000"
     fake_scenario: hallucinated_place_id
     expected_outcome: completed
     expect_violation_substring: grounding_violation

@@ -31,7 +31,7 @@ import type {
 } from "../types/trip";
 import { buildHotelBookingUrl, buildTransportBookingUrl } from "../utils/bookingLinks";
 import { downloadTripIcs } from "../utils/calendarExport";
-import { formatActivityEntryFee, formatInr, formatInrRange } from "../utils/currency";
+import { formatActivityEntryFee, formatInr } from "../utils/currency";
 import { BudgetBreakdownChart } from "./BudgetBreakdownChart";
 import { ProvenanceBadge, ProvenanceKindBadge } from "./ProvenanceBadge";
 import { TripMap } from "./TripMap";
@@ -58,31 +58,6 @@ function resolveTransportBadge(option: TransportOption): { label: Provenance; de
   };
 }
 
-function formatTransportRangeLabel(
-  pointInr: string,
-  minInr?: string | null,
-  maxInr?: string | null
-): string {
-  if (minInr && maxInr) {
-    return `${formatInrRange(minInr, maxInr)} (estimate)`;
-  }
-  const base = Number(pointInr) || 0;
-  return `${formatInrRange(base * 0.9, base * 1.15)} (estimate)`;
-}
-
-function formatHotelStayRangeLabel(
-  nightlyPoint: string,
-  rooms: number,
-  nights: number,
-  minNightly?: string | null,
-  maxNightly?: string | null
-): string {
-  const nMin = minNightly ? Number(minNightly) : (Number(nightlyPoint) || 0) * 0.9;
-  const nMax = maxNightly ? Number(maxNightly) : (Number(nightlyPoint) || 0) * 1.15;
-  const mult = Math.max(1, rooms) * Math.max(1, nights);
-  return `${formatInrRange(nMin * mult, nMax * mult)} (estimate)`;
-}
-
 function formatUserWarning(warning: string): string {
   if (/fell back to deterministic(?: conflict-free)? scheduling/i.test(warning)) {
     return "We built a simplified schedule tailored to your route and hours.";
@@ -94,6 +69,23 @@ function formatHourSlot(startHour: number, endHour: number): string {
   const startStr = `${String(startHour).padStart(2, "0")}:00`;
   const endStr = `${String(endHour).padStart(2, "0")}:00`;
   return `${startStr}–${endStr}`;
+}
+
+function formatTaxStatusLabel(status?: "included" | "excluded" | "unknown"): string {
+  if (status === "included") {
+    return "Taxes included";
+  }
+  if (status === "excluded") {
+    return "Before taxes & fees";
+  }
+  return "Tax status unverified";
+}
+
+function formatFlightFareDisplay(amount: string, provenanceKind?: ProvenanceKind): string {
+  if (provenanceKind === "UNAVAILABLE" || Number(amount) <= 0) {
+    return "Not Available";
+  }
+  return formatInr(amount);
 }
 
 function resolveTransportProvenanceKind(option: TransportOption): ProvenanceKind {
@@ -241,27 +233,17 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
 
   const fallbackNotices = useMemo(() => {
     const items: string[] = [...(plan.data_notices ?? [])];
-    const hasOsmVenue =
-      hotel.provenance === "OSM_ESTIMATE" ||
-      itinerary.days.some((d) => d.slots.some((s) => s.provenance === "OSM_ESTIMATE"));
+    const hasHoursUnverified = itinerary.days.some((d) =>
+      d.slots.some((s) => s.opening_hours_text === "hours unverified")
+    );
     if (
-      hasOsmVenue &&
-      !items.some(
-        (n) =>
-          n.toLowerCase().includes("opening hours") ||
-          n.toLowerCase().includes("fallback")
-      )
+      hasHoursUnverified &&
+      !items.some((n) => n.toLowerCase().includes("opening hours"))
     ) {
-      items.push("Live OSM venues included; opening hours unconfirmed.");
-    }
-    if (
-      transport.option.distance_is_approximate &&
-      !items.some((n) => n.toLowerCase().includes("approximate road distance"))
-    ) {
-      items.push("Route distance uses approximate road distance (Haversine ×1.25 fallback).");
+      items.push("Opening hours for some attractions are unverified; confirm gate timings locally.");
     }
     return items;
-  }, [plan.data_notices, hotel.provenance, itinerary.days, transport.option.distance_is_approximate]);
+  }, [plan.data_notices, itinerary.days]);
 
   return (
     <section aria-label="Generated Trip Plan" className="space-y-6">
@@ -324,7 +306,7 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <div className="print-break-inside-avoid min-w-0 rounded-2xl border border-slate-100 bg-white p-5 shadow-traveland-card sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-base font-bold text-[#38424D]">Transport Selection</h3>
+            <h3 className="text-base font-bold text-[#38424D]">Flight Selection</h3>
             <div className="flex flex-wrap items-center gap-1.5">
               <ProvenanceKindBadge
                 kind={resolveTransportProvenanceKind(transport.option)}
@@ -336,23 +318,34 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
               />
             </div>
           </div>
-          <p className="mt-2 text-sm font-semibold text-[#8A6D05]">{transport.option.label}</p>
-          {transport.option.distance_is_approximate ? (
-            <span className="mt-1 inline-flex items-center rounded-full border border-slate-200 bg-[#F9FAFB] px-2 py-0.5 text-[10px] font-medium text-[#747E88]">
-              Approximate road distance
-            </span>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <p className="text-sm font-semibold text-[#8A6D05]">
+              {transport.option.airline
+                ? `${transport.option.airline}${transport.option.flight_number ? ` ${transport.option.flight_number}` : ""}`
+                : transport.option.label}
+            </p>
+            {transport.option.stops !== null && transport.option.stops !== undefined ? (
+              <span className="rounded-full bg-[#F9FAFB] px-2 py-0.5 text-[10px] font-semibold text-[#38424D] border border-slate-200">
+                {transport.option.stops === 0
+                  ? "Direct"
+                  : `${transport.option.stops} ${transport.option.stops === 1 ? "stop" : "stops"}`}
+              </span>
+            ) : null}
+          </div>
+          {transport.option.departure_time && transport.option.arrival_time ? (
+            <p className="mt-0.5 font-mono text-[11px] text-[#747E88]">
+              {transport.option.departure_time} → {transport.option.arrival_time}
+            </p>
           ) : null}
           <p className="mt-1 text-xs text-[#747E88]">{transport.rationale}</p>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <p className="font-mono text-sm font-bold text-[#38424D]">
-              {formatTransportRangeLabel(
+              {formatFlightFareDisplay(
                 transport.option.round_trip_group_fare_inr,
-                transport.option.min_round_trip_inr,
-                transport.option.max_round_trip_inr
+                resolveTransportProvenanceKind(transport.option)
               )}{" "}
               <span className="text-xs font-normal text-[#747E88]">
-                ({formatDurationHm(transport.option.duration_minutes)} one-way · base{" "}
-                {formatInr(transport.option.round_trip_group_fare_inr)})
+                ({formatDurationHm(transport.option.duration_minutes)})
               </span>
             </p>
             <div className="flex flex-wrap items-center gap-2">
@@ -373,17 +366,20 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                 )}
               </button>
               <a
-                href={buildTransportBookingUrl({
-                  mode: transport.option.mode,
-                  originCity: plan.origin_city_name,
-                  destinationCity: plan.destination_city_name,
-                  startDate: plan.start_date,
-                })}
+                href={
+                  transport.option.booking_link ||
+                  buildTransportBookingUrl({
+                    mode: transport.option.mode,
+                    originCity: plan.origin_city_name,
+                    destinationCity: plan.destination_city_name,
+                    startDate: plan.start_date,
+                  })
+                }
                 target="_blank"
                 rel="noopener noreferrer"
                 className="no-print inline-flex items-center rounded-full border border-[#38424D]/25 bg-[#F9FAFB] px-3 py-1 text-[11px] font-semibold text-[#38424D] transition hover:border-[#EEC41E] hover:bg-[#EEC41E]/20 focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
               >
-                Check live price →
+                {transport.option.source ? "SerpApi source →" : "Check live price →"}
               </a>
             </div>
           </div>
@@ -437,10 +433,9 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                         </td>
                         <td className="px-3 py-2 align-top whitespace-nowrap font-mono font-semibold text-[#38424D]">
                           <div>
-                            {formatTransportRangeLabel(
+                            {formatFlightFareDisplay(
                               item.option.round_trip_group_fare_inr,
-                              item.option.min_round_trip_inr,
-                              item.option.max_round_trip_inr
+                              resolveTransportProvenanceKind(item.option)
                             )}
                           </div>
                           <div className="mt-1 font-sans">
@@ -450,17 +445,20 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                             />
                           </div>
                           <a
-                            href={buildTransportBookingUrl({
-                              mode: item.option.mode,
-                              originCity: plan.origin_city_name,
-                              destinationCity: plan.destination_city_name,
-                              startDate: plan.start_date,
-                            })}
+                            href={
+                              item.option.booking_link ||
+                              buildTransportBookingUrl({
+                                mode: item.option.mode,
+                                originCity: plan.origin_city_name,
+                                destinationCity: plan.destination_city_name,
+                                startDate: plan.start_date,
+                              })
+                            }
                             target="_blank"
                             rel="noopener noreferrer"
                             className="no-print mt-1 inline-block font-sans text-[10px] font-semibold text-[#8A6D05] underline decoration-[#EEC41E] underline-offset-2 hover:text-[#38424D]"
                           >
-                            Check live price →
+                            {item.option.source ? "SerpApi source →" : "Check live price →"}
                           </a>
                         </td>
                         <td className="px-3 py-2 align-top">
@@ -506,25 +504,35 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
               <ProvenanceBadge label={hotel.provenance} />
             </div>
           </div>
-          <p className="mt-2 text-sm font-semibold text-[#8A6D05]">
-            {hotel.name} ({hotel.neighborhood}) ·{" "}
-            <span className="capitalize">{hotel.tier}</span>
-          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <p className="text-sm font-semibold text-[#8A6D05]">
+              {hotel.name} ({hotel.neighborhood}) ·{" "}
+              <span className="capitalize">{hotel.tier}</span>
+            </p>
+            {hotel.rating !== null && hotel.rating !== undefined ? (
+              <span className="rounded-full bg-[#EEC41E]/25 px-2 py-0.5 text-[10px] font-bold text-[#8A6D05]">
+                ★ {hotel.rating.toFixed(1)}
+              </span>
+            ) : null}
+            <span className="rounded-full border border-slate-200 bg-[#F9FAFB] px-2 py-0.5 text-[10px] font-medium text-[#747E88]">
+              {formatTaxStatusLabel(hotel.tax_status)}
+            </span>
+          </div>
           <p className="mt-1 text-xs text-[#747E88]">{hotel.rationale}</p>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <p className="font-mono text-sm font-bold text-[#38424D]">
-              {formatHotelStayRangeLabel(
-                hotel.nightly_rate_inr,
-                hotel.rooms_required,
-                hotel.nights,
-                hotel.nightly_range_inr?.[0] ?? hotel.min_nightly_rate_inr,
-                hotel.nightly_range_inr?.[1] ?? hotel.max_nightly_rate_inr
-              )}{" "}
-              <span className="text-xs font-normal text-[#747E88]">
-                ({hotel.rooms_required} {hotel.rooms_required === 1 ? "room" : "rooms"} ×{" "}
-                {hotel.nights} {hotel.nights === 1 ? "night" : "nights"} · point{" "}
-                {formatInr(hotel.total_hotel_inr)})
-              </span>
+              {Number(hotel.total_hotel_inr) > 0 && hotel.provenance_kind !== "UNAVAILABLE" ? (
+                <>
+                  {formatInr(hotel.total_hotel_inr)}{" "}
+                  <span className="text-xs font-normal text-[#747E88]">
+                    ({hotel.rooms_required} {hotel.rooms_required === 1 ? "room" : "rooms"} ×{" "}
+                    {hotel.nights} {hotel.nights === 1 ? "night" : "nights"} ·{" "}
+                    {formatInr(hotel.nightly_rate_inr)}/night)
+                  </span>
+                </>
+              ) : (
+                "Not Available"
+              )}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -544,18 +552,21 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                 )}
               </button>
               <a
-                href={buildHotelBookingUrl({
-                  hotelName: hotel.name,
-                  city: plan.destination_city_name,
-                  startDate: plan.start_date,
-                  endDate: plan.end_date,
-                  travelers: plan.num_travelers,
-                })}
+                href={
+                  hotel.booking_link ||
+                  buildHotelBookingUrl({
+                    hotelName: hotel.name,
+                    city: plan.destination_city_name,
+                    startDate: plan.start_date,
+                    endDate: plan.end_date,
+                    travelers: plan.num_travelers,
+                  })
+                }
                 target="_blank"
                 rel="noopener noreferrer"
                 className="no-print inline-flex items-center rounded-full border border-[#38424D]/25 bg-[#F9FAFB] px-3 py-1 text-[11px] font-semibold text-[#38424D] transition hover:border-[#EEC41E] hover:bg-[#EEC41E]/20 focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
               >
-                Check live price →
+                {hotel.booking_link ? "Booking source →" : "Check live price →"}
               </a>
             </div>
           </div>
@@ -591,6 +602,11 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                         <td className="px-3 py-2 align-top">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-semibold text-[#38424D]">{opt.name}</span>
+                            {opt.rating !== null && opt.rating !== undefined ? (
+                              <span className="rounded-full bg-[#EEC41E]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#8A6D05]">
+                                ★ {opt.rating.toFixed(1)}
+                              </span>
+                            ) : null}
                             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-[#38424D] capitalize">
                               {opt.tier}
                             </span>
@@ -604,11 +620,13 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                         </td>
                         <td className="px-3 py-2 align-top whitespace-nowrap font-mono text-[#38424D]">
                           <div>
-                            {formatInrRange(
-                              opt.nightly_range_inr?.[0] ?? opt.min_nightly_rate_inr,
-                              opt.nightly_range_inr?.[1] ?? opt.max_nightly_rate_inr
-                            )}
+                            {Number(opt.nightly_rate_inr) > 0 && opt.provenance_kind !== "UNAVAILABLE"
+                              ? `${formatInr(opt.nightly_rate_inr)}/night`
+                              : "Not Available"}
                           </div>
+                          <p className="mt-0.5 font-sans text-[10px] text-[#747E88]">
+                            {formatTaxStatusLabel(opt.tax_status)}
+                          </p>
                           <div className="mt-1 flex flex-wrap items-center gap-1 font-sans">
                             <ProvenanceBadge label={opt.provenance} />
                             <ProvenanceKindBadge
@@ -619,27 +637,26 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                         </td>
                         <td className="px-3 py-2 align-top whitespace-nowrap font-mono font-semibold text-[#38424D]">
                           <div>
-                            {formatHotelStayRangeLabel(
-                              opt.nightly_rate_inr,
-                              hotel.rooms_required,
-                              hotel.nights,
-                              opt.nightly_range_inr?.[0] ?? opt.min_nightly_rate_inr,
-                              opt.nightly_range_inr?.[1] ?? opt.max_nightly_rate_inr
-                            )}
+                            {Number(opt.total_hotel_inr) > 0 && opt.provenance_kind !== "UNAVAILABLE"
+                              ? formatInr(opt.total_hotel_inr)
+                              : "Not Available"}
                           </div>
                           <a
-                            href={buildHotelBookingUrl({
-                              hotelName: opt.name,
-                              city: plan.destination_city_name,
-                              startDate: plan.start_date,
-                              endDate: plan.end_date,
-                              travelers: plan.num_travelers,
-                            })}
+                            href={
+                              opt.booking_link ||
+                              buildHotelBookingUrl({
+                                hotelName: opt.name,
+                                city: plan.destination_city_name,
+                                startDate: plan.start_date,
+                                endDate: plan.end_date,
+                                travelers: plan.num_travelers,
+                              })
+                            }
                             target="_blank"
                             rel="noopener noreferrer"
                             className="no-print mt-1 inline-block font-sans text-[10px] font-semibold text-[#8A6D05] underline decoration-[#EEC41E] underline-offset-2 hover:text-[#38424D]"
                           >
-                            Check live price →
+                            {opt.booking_link ? "Booking source →" : "Check live price →"}
                           </a>
                         </td>
                         <td className="no-print px-3 py-2 align-top text-right">
@@ -714,10 +731,7 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
 
                 <div className="mt-4 space-y-2 border-t border-slate-100 pt-3">
                   <p className="font-mono text-xs font-bold text-[#38424D]">
-                    New Total: {formatInr(lever.new_total_inr)}
-                  </p>
-                  <p className="font-mono text-[11px] text-[#747E88]">
-                    Range: {formatInrRange(lever.new_min_estimate_inr, lever.new_max_estimate_inr)}
+                    New Verified Total: {formatInr(lever.new_total_inr)}
                   </p>
                   <button
                     type="button"
@@ -853,6 +867,7 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                           <Sun className="h-3 w-3" />
                         )}
                         {Math.round(day.temp_max_c!)}° / {Math.round(day.temp_min_c!)}°C
+                        {day.weather_condition ? ` · ${day.weather_condition}` : ""}
                         {day.precip_prob !== null && day.precip_prob !== undefined
                           ? ` · ${day.precip_prob}% rain`
                           : ""}
@@ -1061,11 +1076,16 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                                     </p>
                                   ) : null}
                                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#747E88]">
-                                    <span className="inline-flex items-center gap-1">
-                                      <MapPin className="h-3 w-3 text-[#8A6D05]" />~
-                                      {slotDurationHrs}h · {slot.neighborhood},{" "}
-                                      {plan.destination_city_name}
-                                    </span>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="inline-flex items-center gap-1">
+                                        <MapPin className="h-3 w-3 text-[#8A6D05]" />~
+                                        {slotDurationHrs}h · {slot.neighborhood},{" "}
+                                        {plan.destination_city_name}
+                                      </span>
+                                      <span className="rounded-full border border-slate-200 bg-[#F9FAFB] px-2 py-0.5 text-[10px] font-medium text-[#747E88]">
+                                        {slot.opening_hours_text || "hours unverified"}
+                                      </span>
+                                    </div>
                                     {slot.contextual_tip ? (
                                       <span className="inline-flex items-center rounded-full bg-[#EEC41E]/20 px-2.5 py-0.5 text-[10px] font-semibold text-[#8A6D05]">
                                         {slot.contextual_tip}

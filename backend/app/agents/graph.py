@@ -98,6 +98,7 @@ def compute_final_budget_summary(
         catalog=catalog,
         insufficient_mode="final",
         transport_provenance_kind=transport_plan.option.provenance_kind,
+        hotel_provenance_kind=hotel_plan.provenance_kind,
         transport_calc_note=transport_plan.option.calculation_note,
         hotel_calc_note=hotel_plan.calculation_note,
         has_unknown_entry_fee=has_unknown_entry,
@@ -575,15 +576,20 @@ def build_trip_graph(
         }
 
         data_notices: list[str] = list(catalog.data_notices)
-        has_osm_unconfirmed = hotel_plan.provenance == "OSM_ESTIMATE" or any(
-            slot.provenance == "OSM_ESTIMATE"
+        for notice in state.get("warnings", []):
+            if notice not in data_notices and "SerpApi" in notice:
+                data_notices.append(notice)
+        has_hours_unverified = any(
+            slot.opening_hours_text == "hours unverified"
             for day in itinerary_plan.days
             for slot in day.slots
         )
-        if has_osm_unconfirmed:
-            osm_msg = "Live venues included; opening hours unconfirmed."
-            if osm_msg not in data_notices:
-                data_notices.append(osm_msg)
+        if has_hours_unverified and not any(
+            "opening hours" in n.lower() for n in data_notices
+        ):
+            data_notices.append(
+                "Opening hours for some attractions are unverified; confirm gate timings locally."
+            )
 
         hotel_candidates_models = [
             HotelRecord.model_validate(h) for h in state.get("hotel_candidates", [])
@@ -685,7 +691,9 @@ def execute_trip_planning_graph(
     profile: TripProfile,
     sanitized_notes: str,
     catalog: TripCatalog,
-    transport_provider: TransportProvider,
+    transport_provider: TransportProvider | None = None,
+    raw_transport_options: list[TransportOption] | None = None,
+    data_notices: list[str] | None = None,
     llm_client: LLMClient,
     checkpointer: SqliteSaver,
     max_llm_calls: int = 8,
@@ -696,22 +704,32 @@ def execute_trip_planning_graph(
     day_context: DayContextBundle | None = None,
 ) -> tuple[FinalTripPlanPayload, list[dict[str, Any]]]:
     """Run the 4-agent LangGraph pipeline threaded by session_id."""
-    raw_transport_options = transport_provider.get_options(
-        origin_city_id=profile.origin_city_id,
-        destination_city_id=profile.destination_city_id,
-        num_travelers=profile.num_travelers,
-        catalog=catalog,
+    resolved_transport_options = (
+        list(raw_transport_options)
+        if raw_transport_options is not None
+        else (
+            transport_provider.get_options(
+                origin_city_id=profile.origin_city_id,
+                destination_city_id=profile.destination_city_id,
+                num_travelers=profile.num_travelers,
+                catalog=catalog,
+            )
+            if transport_provider is not None
+            else []
+        )
     )
     route = catalog.get_route(profile.origin_city_id, profile.destination_city_id)
     distance_km = route.distance_km if route is not None else Decimal("300.0")
     filtered_options, policy_warnings, excluded_bus_hours = apply_transport_policy(
-        options=raw_transport_options,
+        options=resolved_transport_options,
         distance_km=distance_km,
         allowed_modes=set(profile.effective_allowed_modes),
         origin_name=profile.origin_city_name,
         destination_name=profile.destination_city_name,
     )
-    transport_options_pool = filtered_options if filtered_options else raw_transport_options
+    transport_options_pool = (
+        filtered_options if filtered_options else resolved_transport_options
+    )
     scored_options = score_and_rank_transport_options(
         options=transport_options_pool,
         distance_km=distance_km,
@@ -771,7 +789,7 @@ def execute_trip_planning_graph(
         "itinerary_errors": [],
         "budget_summary": None,
         "final_plan": None,
-        "warnings": list(policy_warnings),
+        "warnings": list(policy_warnings) + list(data_notices or []),
         "agent_events": [],
         "llm_calls_used": 0,
     }

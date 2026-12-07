@@ -25,16 +25,22 @@ class DestinationSummary(BaseModel):
 
 
 class TripPlanCreateRequest(BaseModel):
-    """Trip planning submission payload."""
+    """Trip planning submission payload supporting structured form or NL prompt text."""
 
     model_config = ConfigDict(extra="forbid")
 
+    prompt: str = ""
+    origin: str = ""
     origin_city: str = ""
+    destination: str = ""
     destination_city: str = ""
     start_date: str = ""
     end_date: str = ""
+    passengers: int | None = None
     num_travelers: int = 1
-    total_budget_inr: str | int = ""
+    budget_inr: str | int | float | Decimal | None = None
+    total_budget_inr: str | int | float | Decimal = ""
+    preferences: list[str] = Field(default_factory=list)
     stay_tier: Literal["budget", "midrange", "comfort"] = "budget"
     transport_preference: Literal["any", "flight"] = "any"
     allowed_modes: list[TransportMode] | None = None

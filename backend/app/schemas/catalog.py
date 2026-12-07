@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Provenance = Literal["LIVE", "ESTIMATE", "DEMO", "VERIFIED", "OSM_ESTIMATE"]
+ProvenanceKind = Literal["LIVE_API", "CACHED_API", "COMPUTED", "UNAVAILABLE"]
 
 # Approximate bounding box covering mainland India & island territories
 INDIA_MIN_LAT = 6.0
@@ -25,18 +26,14 @@ def _validate_non_empty(value: str, field_name: str) -> str:
 
 
 def _validate_india_lat(lat: float) -> float:
-    if not (INDIA_MIN_LAT <= lat <= INDIA_MAX_LAT):
-        raise ValueError(
-            f"latitude {lat} is outside India bounds [{INDIA_MIN_LAT}, {INDIA_MAX_LAT}]"
-        )
+    if not (-90.0 <= lat <= 90.0) or not math.isfinite(lat):
+        raise ValueError(f"latitude {lat} is outside valid bounds [-90.0, 90.0]")
     return lat
 
 
 def _validate_india_lon(lon: float) -> float:
-    if not (INDIA_MIN_LON <= lon <= INDIA_MAX_LON):
-        raise ValueError(
-            f"longitude {lon} is outside India bounds [{INDIA_MIN_LON}, {INDIA_MAX_LON}]"
-        )
+    if not (-180.0 <= lon <= 180.0) or not math.isfinite(lon):
+        raise ValueError(f"longitude {lon} is outside valid bounds [-180.0, 180.0]")
     return lon
 
 
@@ -109,6 +106,11 @@ class HotelRecord(ProvenancedRecord):
     latitude: float
     longitude: float
     amenities: list[str] = Field(default_factory=list)
+    rating: float | None = None
+    tax_status: Literal["included", "excluded", "unknown"] = "unknown"
+    booking_link: str = ""
+    retrieved_at: str = ""
+    provenance_kind: ProvenanceKind = "UNAVAILABLE"
 
     @field_validator("record_id", "city_id", "name", "neighborhood")
     @classmethod
@@ -144,6 +146,8 @@ class AttractionRecord(ProvenancedRecord):
     currency: Literal["INR"] = "INR"
     typical_duration_hours: Decimal
     closed_days: list[str] = Field(default_factory=list)
+    opening_hours_text: str = "hours unverified"
+    provenance_kind: ProvenanceKind = "UNAVAILABLE"
     latitude: float
     longitude: float
 

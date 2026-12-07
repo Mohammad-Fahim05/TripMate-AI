@@ -345,6 +345,9 @@ class SerpApiProvider:
 
     def _fetch_serpapi_json(self, params: dict[str, str]) -> dict[str, Any] | None:
         registry = get_provider_health_registry()
+        health_key: Literal["serpapi_flights", "serpapi_hotels"] = (
+            "serpapi_hotels" if params.get("engine") == "google_hotels" else "serpapi_flights"
+        )
         try:
             with acquire_outbound_slot():
                 if self._http_client is not None:
@@ -358,10 +361,10 @@ class SerpApiProvider:
                 data = resp.json()
                 if not isinstance(data, dict):
                     raise ValueError("Invalid non-object JSON from SerpApi")
-                registry.record_success("serpapi")
+                registry.record_success(health_key)
                 return data
         except (httpx.HTTPError, httpx.TimeoutException, ValueError) as exc:
-            registry.record_error("serpapi", str(exc))
+            registry.record_error(health_key, str(exc))
             logger.warning("serpapi_request_failed", extra={"extra_fields": {"error": str(exc)}})
             return None
 
