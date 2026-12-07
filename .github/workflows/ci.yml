@@ -35,14 +35,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e "./backend[dev]"
 
-      - name: Validate offline JSON datasets
-        run: python scripts/validate_data.py --max-age-days 90
-
       - name: Lint backend, scripts, and tests with Ruff
         run: ruff check --config backend/pyproject.toml backend tests scripts
 
       - name: Type-check backend and scripts with mypy
-        run: mypy --config-file backend/pyproject.toml backend/app scripts/validate_data.py scripts/run_evals.py scripts/load_test.py
+        run: mypy --config-file backend/pyproject.toml backend/app scripts/run_evals.py scripts/load_test.py
 
       - name: Run pytest with >= 80% coverage gate
         run: pytest -c backend/pyproject.toml tests --cov=app --cov-fail-under=80 --cov-report=term-missing -v

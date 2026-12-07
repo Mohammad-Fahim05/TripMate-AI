@@ -30,7 +30,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
     PYTHONPATH="/app/backend" \
-    DATA_DIR="/app/data" \
     DB_PATH="/data/db/tripmate.db"
 
 RUN apt-get update \
@@ -39,7 +38,7 @@ RUN apt-get update \
     && /usr/local/bin/python -m pip install --no-cache-dir --upgrade "pip>=25.0" "setuptools>=78.1.1" "wheel>=0.45.1" \
     && groupadd --system tripmate \
     && useradd --system --gid tripmate --create-home --home-dir /home/tripmate tripmate \
-    && mkdir -p /app/backend /app/data /app/storage /data/db /data/backups
+    && mkdir -p /app/backend /app/storage /data/db /data/backups
 
 COPY --from=builder /opt/venv /opt/venv
 RUN /opt/venv/bin/python -m pip install --no-cache-dir --upgrade "pip>=25.0" "setuptools>=78.1.1" "wheel>=0.45.1" \
@@ -51,10 +50,9 @@ COPY backend/alembic.ini /app/backend/alembic.ini
 COPY backend/alembic /app/backend/alembic
 COPY backend/app /app/backend/app
 COPY scripts/backup_sqlite.py /app/scripts/backup_sqlite.py
-COPY --chmod=0555 data /app/data
 
 RUN chown -R tripmate:tripmate /app/storage /data \
-    && chmod -R a+rX /app/backend /app/scripts /app/data
+    && chmod -R a+rX /app/backend /app/scripts
 
 WORKDIR /app/backend
 USER tripmate
