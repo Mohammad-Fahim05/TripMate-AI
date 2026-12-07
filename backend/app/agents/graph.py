@@ -14,7 +14,6 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 
 from app.agents.llm_provider import LLMClient
-from app.agents.scorer import score_transport_options
 from app.guardrails.input_guardrails import LLMCallBudget, sanitize_external_place_text
 from app.guardrails.output_verification import (
     build_hotel_options_list,
@@ -38,10 +37,9 @@ from app.schemas.agents import (
     ValidatedItineraryPlan,
     ValidatedTransportPlan,
 )
-from app.schemas.catalog import AttractionRecord, HotelRecord, Provenance
+from app.schemas.catalog import AttractionRecord, HotelRecord, Provenance, TripCatalog
 from app.schemas.trip import BudgetSummary, TripProfile
 from app.services.budget_service import build_budget_summary
-from app.services.catalog_service import TripCatalog
 from app.services.context_providers import DayContextBundle, TripContextProvider
 from app.services.transport_provider import (
     TransportOption,
@@ -86,7 +84,7 @@ def compute_final_budget_summary(
 ) -> BudgetSummary:
     """Recompute deterministic Decimal BudgetSummary from grounded agent selections."""
     has_unknown_entry = any(
-        slot.provenance_kind == "UNKNOWN"
+        slot.provenance_kind == "UNAVAILABLE"
         for day in itinerary_plan.days
         for slot in day.slots
     )
@@ -273,14 +271,28 @@ def build_trip_graph(
             schema_cls=HotelSelectionOutput,
             max_retries=max_agent_retries,
         )
-        variance_bands = catalog.cost_assumptions.variance_bands
+        low_mult = (
+            catalog.cost_assumptions.variance_bands.low_multiplier
+            if catalog.cost_assumptions is not None
+            else Decimal("1.00")
+        )
+        high_mult = (
+            catalog.cost_assumptions.variance_bands.high_multiplier
+            if catalog.cost_assumptions is not None
+            else Decimal("1.00")
+        )
+        max_guests = (
+            catalog.cost_assumptions.occupancy.max_guests_per_room
+            if catalog.cost_assumptions is not None
+            else 2
+        )
         validated, ground_violations = verify_hotel_selection(
             raw_selection=raw_sel,
             candidates=candidates,
             profile=profile,
-            max_guests_per_room=catalog.cost_assumptions.occupancy.max_guests_per_room,
-            low_multiplier=variance_bands.low_multiplier,
-            high_multiplier=variance_bands.high_multiplier,
+            max_guests_per_room=max_guests,
+            low_multiplier=low_mult,
+            high_multiplier=high_mult,
         )
         violations = schema_violations + ground_violations
         duration_ms = max(1, int((time.perf_counter() - t0) * 1000))
@@ -569,18 +581,23 @@ def build_trip_graph(
             for slot in day.slots
         )
         if has_osm_unconfirmed:
-            osm_msg = "Live OSM venues included; opening hours unconfirmed."
+            osm_msg = "Live venues included; opening hours unconfirmed."
             if osm_msg not in data_notices:
                 data_notices.append(osm_msg)
-        if transport_plan.option.distance_is_approximate:
-            approx_msg = "Route distance uses approximate road distance (Haversine ×1.25 fallback)."
-            if approx_msg not in data_notices:
-                data_notices.append(approx_msg)
 
         hotel_candidates_models = [
             HotelRecord.model_validate(h) for h in state.get("hotel_candidates", [])
         ]
-        variance_bands = catalog.cost_assumptions.variance_bands
+        low_mult = (
+            catalog.cost_assumptions.variance_bands.low_multiplier
+            if catalog.cost_assumptions is not None
+            else Decimal("1.00")
+        )
+        high_mult = (
+            catalog.cost_assumptions.variance_bands.high_multiplier
+            if catalog.cost_assumptions is not None
+            else Decimal("1.00")
+        )
         destination_city = catalog.cities_by_id.get(profile.destination_city_id)
         hotel_options = build_hotel_options_list(
             selected=hotel_plan,
@@ -588,8 +605,8 @@ def build_trip_graph(
             requested_tier=profile.stay_tier,
             start_date=profile.start_date,
             is_over_budget=not budget_summary.is_feasible,
-            low_multiplier=variance_bands.low_multiplier,
-            high_multiplier=variance_bands.high_multiplier,
+            low_multiplier=low_mult,
+            high_multiplier=high_mult,
             center_lat=destination_city.latitude if destination_city else None,
             center_lng=destination_city.longitude if destination_city else None,
         )
@@ -704,43 +721,12 @@ def execute_trip_planning_graph(
         excluded_bus_hours=excluded_bus_hours,
     )
     transport_options = [s.option for s in scored_options]
-    preset_scores_by_id = score_transport_options(transport_options, preset="balanced")
     ranked_models = [
         RankedTransportOption(
             rank=s.rank,
             option=s.option,
             score=s.score,
             comparison_reason=s.comparison_reason,
-            total_score=(
-                preset_scores_by_id[s.option.record_id].total_score
-                if s.option.record_id in preset_scores_by_id
-                else Decimal("0.00")
-            ),
-            cost_score=(
-                preset_scores_by_id[s.option.record_id].cost_score
-                if s.option.record_id in preset_scores_by_id
-                else Decimal("0.00")
-            ),
-            time_score=(
-                preset_scores_by_id[s.option.record_id].time_score
-                if s.option.record_id in preset_scores_by_id
-                else Decimal("0.00")
-            ),
-            comfort_score=(
-                preset_scores_by_id[s.option.record_id].comfort_score
-                if s.option.record_id in preset_scores_by_id
-                else Decimal("0.00")
-            ),
-            confidence_score=(
-                preset_scores_by_id[s.option.record_id].confidence_score
-                if s.option.record_id in preset_scores_by_id
-                else Decimal("0.00")
-            ),
-            preset_scores=(
-                dict(preset_scores_by_id[s.option.record_id].preset_scores)
-                if s.option.record_id in preset_scores_by_id
-                else {}
-            ),
         )
         for s in scored_options
     ]

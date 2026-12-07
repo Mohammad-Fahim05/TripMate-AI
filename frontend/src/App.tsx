@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { DestinationsSection } from "./components/DestinationsSection";
 import { Footer } from "./components/Footer";
 import { JobProgressPanel } from "./components/JobProgressPanel";
 import { Navbar } from "./components/Navbar";
@@ -78,14 +77,6 @@ function AppShell() {
         window.history.replaceState({}, "", url.toString());
       },
     });
-  }
-
-  function handleSelectDestination(cityName: string) {
-    setDestinationCity(cityName);
-    const plannerEl = document.getElementById("planner");
-    if (plannerEl && typeof plannerEl.scrollIntoView === "function") {
-      plannerEl.scrollIntoView({ behavior: "smooth" });
-    }
   }
 
   function handleRestorePlan(planId: string) {
@@ -169,12 +160,6 @@ function AppShell() {
           </section>
         ) : null}
       </div>
-
-      <DestinationsSection
-        destinations={destinationsQuery.data ?? []}
-        selectedDestination={destinationCity}
-        onSelectDestination={handleSelectDestination}
-      />
 
       <Footer />
 

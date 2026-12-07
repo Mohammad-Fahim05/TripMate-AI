@@ -74,58 +74,58 @@ const MOCK_PLAN_DETAIL: TripPlanDetailResponse = {
     transport: {
       option: {
         record_id: "trn_del_jai",
-        mode: "train",
-        label: "Ajmer Shatabdi Estimate (CC)",
+        mode: "flight",
+        label: "IndiGo 6E-204 (DEL -> JAI)",
         origin_city_id: "delhi",
         destination_city_id: "jaipur",
-        duration_minutes: 270,
+        duration_minutes: 60,
         one_way_group_fare_inr: "1700.00",
         round_trip_group_fare_inr: "3400.00",
         currency: "INR",
         schedule_provenance: "DEMO",
         fare_provenance: "ESTIMATE",
-        source_note: "Curated offline estimate",
+        source_note: "Flight estimate",
       },
-      rationale: "Grounded train selection.",
+      rationale: "Grounded flight selection.",
     },
     ranked_transport_options: [
       {
         rank: 1,
         option: {
           record_id: "trn_del_jai",
-          mode: "train",
-          label: "Ajmer Shatabdi Estimate (CC)",
+          mode: "flight",
+          label: "IndiGo 6E-204 (DEL -> JAI)",
           origin_city_id: "delhi",
           destination_city_id: "jaipur",
-          duration_minutes: 270,
+          duration_minutes: 60,
           one_way_group_fare_inr: "1700.00",
           round_trip_group_fare_inr: "3400.00",
           currency: "INR",
           schedule_provenance: "DEMO",
           fare_provenance: "ESTIMATE",
-          source_note: "Curated offline estimate",
+          source_note: "Flight estimate",
         },
         score: "10000.00",
-        comparison_reason: "Recommended train for 306 km Delhi–Jaipur route",
+        comparison_reason: "Recommended flight for Delhi–Jaipur route",
       },
       {
         rank: 2,
         option: {
           record_id: "rate_bus_intercity_delhi_jaipur",
-          mode: "bus",
-          label: "Intercity AC Bus (305.9 km)",
+          mode: "flight",
+          label: "SpiceJet SG-108 (DEL -> JAI)",
           origin_city_id: "delhi",
           destination_city_id: "jaipur",
-          duration_minutes: 407,
+          duration_minutes: 65,
           one_way_group_fare_inr: "670.62",
           round_trip_group_fare_inr: "1341.24",
           currency: "INR",
           schedule_provenance: "ESTIMATE",
           fare_provenance: "ESTIMATE",
-          source_note: "Curated bus rate",
+          source_note: "Economy flight fare",
         },
         score: "15333.00",
-        comparison_reason: "Lowest-fare alternative: ~6h 47m bus saves INR 2058.76",
+        comparison_reason: "Lowest-fare alternative flight saves INR 2058.76",
       },
     ],
     hotel: {
@@ -376,15 +376,14 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       )
     ).toBeInTheDocument();
 
-    // Destination quick-select card updates planner Destination City and shows Verified Catalog badge
-    const goaCard = await screen.findByRole("button", { name: "Select destination Goa" });
-    fireEvent.click(goaCard);
-    expect(screen.getByLabelText<HTMLInputElement>("Destination City").value).toBe("Goa");
-    expect(screen.getAllByText("Verified Catalog").length).toBeGreaterThanOrEqual(1);
+    // Destination City input accepts Indian cities directly without legacy DestinationsSection cards
+    const destInput = screen.getByLabelText<HTMLInputElement>("Destination City");
+    fireEvent.change(destInput, { target: { value: "Goa" } });
+    expect(destInput.value).toBe("Goa");
 
-    // Typing a non-curated Indian city shows Live Map Data · Estimate badge
-    fireEvent.change(screen.getByLabelText("Destination City"), { target: { value: "Mumbai" } });
-    expect(screen.getByText("Live Map Data · Estimate")).toBeInTheDocument();
+    // Typing another Indian city shows Live Map Data · Estimate badge
+    fireEvent.change(destInput, { target: { value: "Mumbai" } });
+    expect(screen.getAllByText("Live Map Data · Estimate").length).toBeGreaterThanOrEqual(1);
 
     // Submitting without dates shows inline validation instead of silently defaulting
     fireEvent.click(screen.getByRole("button", { name: "Plan Trip" }));
@@ -518,7 +517,7 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     });
 
     render(<App />);
-    await screen.findByRole("button", { name: "Select destination Jaipur" });
+    await screen.findAllByText("Verified Catalog");
 
     fireEvent.change(screen.getByLabelText("Start Date"), { target: { value: "2026-12-10" } });
     fireEvent.change(screen.getByLabelText("End Date"), { target: { value: "2026-12-12" } });
@@ -762,9 +761,9 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       expect(screen.getAllByText(/₹9,350/i).length).toBeGreaterThanOrEqual(1);
     });
 
-    // Switch transport mode -> triggers over-budget positive phrasing + Fit My Budget levers
+    // Switch flight option -> triggers over-budget positive phrasing + Fit My Budget levers
     fireEvent.click(
-      screen.getByRole("button", { name: "Select transport bus rate_bus_intercity_delhi_jaipur" })
+      screen.getByRole("button", { name: "Select transport flight rate_bus_intercity_delhi_jaipur" })
     );
     await waitFor(() => {
       expect(screen.getAllByText(/₹7,185/i).length).toBeGreaterThanOrEqual(1);
@@ -1109,14 +1108,10 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       expect(screen.getAllByText(/₹9,570/i).length).toBeGreaterThanOrEqual(1);
     });
 
-    // Verify #trip-results precedes #destinations in document order
+    // Verify #trip-results is rendered and #destinations section is removed
     const resultsEl = container.querySelector("#trip-results");
-    const destinationsEl = container.querySelector("#destinations");
     expect(resultsEl).not.toBeNull();
-    expect(destinationsEl).not.toBeNull();
-    expect(
-      resultsEl!.compareDocumentPosition(destinationsEl!) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
+    expect(container.querySelector("#destinations")).toBeNull();
 
     // Submit form -> triggers smooth scroll into #trip-results
     fireEvent.change(screen.getByLabelText("Start Date"), { target: { value: "2026-12-10" } });
@@ -1129,15 +1124,6 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
   });
 
   it("builds external booking deep-links safely and renders INR ranges with Check live price links", () => {
-    expect(
-      buildTransportBookingUrl({
-        mode: "train",
-        originCity: "Delhi",
-        destinationCity: "Jaipur",
-        startDate: "2026-12-10",
-      })
-    ).toBe("https://www.irctc.co.in/nget/train-search");
-
     const flightUrl = buildTransportBookingUrl({
       mode: "flight",
       originCity: "Delhi",
@@ -1190,7 +1176,7 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     }
   });
 
-  it("renders enriched day weather, Night X of Y stay badge, provenance tooltips, preset sorting, and .ics export", () => {
+  it("renders enriched day weather, Night X of Y stay badge, provenance tooltips, and .ics export", () => {
     const createObjectUrlMock = vi.fn(() => "blob:mock-ics-url");
     const revokeObjectUrlMock = vi.fn();
     Object.defineProperty(URL, "createObjectURL", {
@@ -1206,29 +1192,9 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
       ...MOCK_PLAN_DETAIL,
       plan: {
         ...MOCK_PLAN_DETAIL.plan,
-        ranked_transport_options: [
-          {
-            ...MOCK_PLAN_DETAIL.plan.ranked_transport_options![0],
-            total_score: "82.00",
-            cost_score: "60.00",
-            time_score: "95.00",
-            comfort_score: "78.00",
-            confidence_score: "85.00",
-            preset_scores: { balanced: "82.00", cheapest: "64.00", fastest: "90.00" },
-          },
-          {
-            ...MOCK_PLAN_DETAIL.plan.ranked_transport_options![1],
-            total_score: "71.00",
-            cost_score: "100.00",
-            time_score: "40.00",
-            comfort_score: "55.00",
-            confidence_score: "75.00",
-            preset_scores: { balanced: "71.00", cheapest: "92.00", fastest: "52.00" },
-          },
-        ],
         hotel: {
           ...MOCK_PLAN_DETAIL.plan.hotel,
-          provenance_kind: "ASSUMPTION_ENVELOPE",
+          provenance_kind: "LIVE_API",
           calculation_note: "1 room(s) × 2 night(s) × ₹950/night",
         },
         itinerary: {
@@ -1245,8 +1211,8 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
               slots: [
                 {
                   ...MOCK_PLAN_DETAIL.plan.itinerary.days[0].slots[0],
-                  provenance_kind: "RULE_BASED_ESTIMATE",
-                  calculation_note: "Catalog tariff ₹100.00/person × 2 traveler(s).",
+                  provenance_kind: "COMPUTED",
+                  calculation_note: "Ticket tariff ₹100.00/person × 2 traveler(s).",
                   narrative:
                     "Spend morning exploring Amer Fort in Jaipur. Hilltop Rajput palace complex. Arrive early to beat queues.",
                   contextual_tip: "Rain likely (70%): carry compact umbrella.",
@@ -1254,8 +1220,8 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
                 {
                   ...MOCK_PLAN_DETAIL.plan.itinerary.days[0].slots[1],
                   provenance: "OSM_ESTIMATE",
-                  provenance_kind: "UNKNOWN",
-                  calculation_note: "Unpublished OSM entry fee; confirm on-site.",
+                  provenance_kind: "UNAVAILABLE",
+                  calculation_note: "Unpublished entry fee; confirm on-site.",
                   narrative: "Evening stroll past Hawa Mahal in the Old City.",
                   contextual_tip: "Verify gate timings locally.",
                 },
@@ -1282,9 +1248,9 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     expect(screen.getByText("Night 1 of 2")).toBeInTheDocument();
 
     // Provenance tooltips & narrative / contextual_tip pills
-    expect(screen.getAllByRole("button", { name: /Rule-based estimate/i }).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByRole("button", { name: /Assumption envelope/i }).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByRole("button", { name: /Not published/i }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole("button", { name: /Live API/i }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole("button", { name: /Computed/i }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole("button", { name: /Unavailable/i }).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Spend morning exploring Amer Fort in Jaipur/i)).toBeInTheDocument();
     expect(screen.getByText("Rain likely (70%): carry compact umbrella.")).toBeInTheDocument();
 
@@ -1296,11 +1262,6 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     expect(screen.queryByText(/Spend morning exploring Amer Fort in Jaipur/i)).not.toBeInTheDocument();
     fireEvent.click(toggleSlotBtn);
     expect(screen.getByText(/Spend morning exploring Amer Fort in Jaipur/i)).toBeInTheDocument();
-
-    // Priority preset toggle re-sorts transport rows cleanly without backend call
-    expect(screen.getByText(/Cost 60 · Time 95 · Comfort 78 · Confidence 85/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Cheapest" }));
-    expect(screen.getByText("Score 92")).toBeInTheDocument();
 
     // .ics export generates valid VCALENDAR & invokes URL.createObjectURL + anchor download click
     const icsText = buildTripIcsContent(enrichedDetail.plan);

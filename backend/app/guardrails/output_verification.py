@@ -9,8 +9,6 @@ from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from app.agents.hotel_pricing import compute_seasonal_hotel_rates
-from app.agents.scorer import score_hotel_options
 from app.core.decimal_utils import ceil_div, quantize_inr
 from app.guardrails.input_guardrails import TokenBudgetExceededError
 from app.schemas.agents import (
@@ -190,36 +188,21 @@ def build_hotel_option_summary(
     nights: int,
     rationale: str,
     start_date: date | None = None,
-    low_multiplier: Decimal = Decimal("0.90"),
-    high_multiplier: Decimal = Decimal("1.15"),
+    low_multiplier: Decimal = Decimal("1.00"),
+    high_multiplier: Decimal = Decimal("1.00"),
     is_selected: bool = False,
     is_cheaper_alternative: bool = False,
 ) -> HotelOptionSummary:
-    """Build a grounded HotelOptionSummary from a HotelRecord using seasonal Decimal totals."""
-    if start_date is not None:
-        eff_nightly, min_night, max_night, season = compute_seasonal_hotel_rates(
-            record=record,
-            start_date=start_date,
-            low_multiplier=low_multiplier,
-            high_multiplier=high_multiplier,
-        )
-        season_label = season.label
-        season_mult = season.multiplier
-    else:
-        eff_nightly = record.nightly_rate_inr
-        min_night, max_night = compute_nightly_rate_range(
-            eff_nightly,
-            low_multiplier=low_multiplier,
-            high_multiplier=high_multiplier,
-        )
-        season_label = "Regular Season"
-        season_mult = Decimal("1.00")
+    """Build a grounded HotelOptionSummary from a HotelRecord with exact Decimal totals."""
+    _ = (start_date, low_multiplier, high_multiplier)
+    eff_nightly = quantize_inr(record.nightly_rate_inr)
+    min_night = eff_nightly
+    max_night = eff_nightly
+    season_label = "Live Quote"
+    season_mult = Decimal("1.00")
 
     total_hotel = quantize_inr(Decimal(rooms_required) * eff_nightly * Decimal(nights))
-    calc_note = (
-        f"{rooms_required} room(s) × {nights} night(s) × ₹{eff_nightly}/night "
-        f"({season_label}, {season_mult}×)"
-    )
+    calc_note = f"{rooms_required} room(s) × {nights} night(s) × ₹{eff_nightly}/night"
     return HotelOptionSummary(
         record_id=record.record_id,
         city_id=record.city_id,
@@ -239,7 +222,7 @@ def build_hotel_option_summary(
         latitude=record.latitude,
         longitude=record.longitude,
         provenance=record.provenance,
-        provenance_kind="ASSUMPTION_ENVELOPE",
+        provenance_kind="LIVE_API" if eff_nightly > Decimal("0.00") else "UNAVAILABLE",
         calculation_note=calc_note,
         source_note=record.source_note,
         rationale=rationale,
@@ -338,23 +321,7 @@ def build_hotel_options_list(
         if cheaper_filtered:
             options.append(cheaper_filtered[0])
 
-    if options:
-        score_map = score_hotel_options(
-            options,
-            preset="balanced",
-            center_lat=center_lat,
-            center_lng=center_lng,
-        )
-        for opt in options:
-            breakdown = score_map.get(opt.record_id)
-            if breakdown is not None:
-                opt.total_score = breakdown.total_score
-                opt.cost_score = breakdown.cost_score
-                opt.time_score = breakdown.time_score
-                opt.comfort_score = breakdown.comfort_score
-                opt.confidence_score = breakdown.confidence_score
-                opt.preset_scores = dict(breakdown.preset_scores)
-
+    _ = (center_lat, center_lng)
     return options
 
 
@@ -391,18 +358,15 @@ def verify_hotel_selection(
         pool = tier_matches if tier_matches else candidates
         chosen = min(pool, key=lambda h: h.nightly_rate_inr)
 
-    rooms_required = ceil_div(profile.num_travelers, max_guests_per_room)
-    eff_nightly, min_night, max_night, season = compute_seasonal_hotel_rates(
-        record=chosen,
-        start_date=profile.start_date,
-        low_multiplier=low_multiplier,
-        high_multiplier=high_multiplier,
-    )
-    total_hotel = quantize_inr(Decimal(rooms_required) * eff_nightly * Decimal(profile.nights))
-    calc_note = (
-        f"{rooms_required} room(s) × {profile.nights} night(s) × ₹{eff_nightly}/night "
-        f"({season.label}, {season.multiplier}×)"
-    )
+    rooms_req = ceil_div(profile.num_travelers, max_guests_per_room)
+    _ = (low_multiplier, high_multiplier)
+    eff_nightly = quantize_inr(chosen.nightly_rate_inr)
+    min_night = eff_nightly
+    max_night = eff_nightly
+    season_label = "Live Quote"
+    season_mult = Decimal("1.00")
+    total_hotel = quantize_inr(Decimal(rooms_req) * eff_nightly * Decimal(profile.nights))
+    calc_note = f"{rooms_req} room(s) × {profile.nights} night(s) × ₹{eff_nightly}/night"
 
     return (
         ValidatedHotelPlan(
@@ -416,15 +380,15 @@ def verify_hotel_selection(
             min_nightly_rate_inr=min_night,
             max_nightly_rate_inr=max_night,
             nightly_range_inr=[min_night, max_night],
-            season_label=season.label,
-            season_multiplier=season.multiplier,
-            rooms_required=rooms_required,
+            season_label=season_label,
+            season_multiplier=season_mult,
+            rooms_required=rooms_req,
             nights=profile.nights,
             total_hotel_inr=total_hotel,
             latitude=chosen.latitude,
             longitude=chosen.longitude,
             provenance=chosen.provenance,
-            provenance_kind="ASSUMPTION_ENVELOPE",
+            provenance_kind="LIVE_API" if eff_nightly > Decimal("0.00") else "UNAVAILABLE",
             calculation_note=calc_note,
             source_note=chosen.source_note,
             rationale=rationale,
@@ -519,17 +483,17 @@ def resolve_attraction_provenance_kind(
             )
         else:
             note = "OpenStreetMap landmark with unpublished entry fee; verify on-site."
-        return "UNKNOWN", note
+        return "UNAVAILABLE", note
     if is_valid_pacing_block_id(attraction.record_id):
         return (
-            "ASSUMPTION_ENVELOPE",
-            "Flexible local pacing block (zero ticket fee; optional food/shopping excluded).",
+            "COMPUTED",
+            "Flexible local pacing block (zero ticket fee).",
         )
     if attraction.entry_fee_inr == Decimal("0.00"):
-        return "RULE_BASED_ESTIMATE", "Free public entry (₹0.00 ticket tariff)."
+        return "COMPUTED", "Free public entry (₹0.00 ticket tariff)."
     return (
-        "RULE_BASED_ESTIMATE",
-        f"Catalog entry tariff ₹{attraction.entry_fee_inr}/person × {num_travelers} traveler(s).",
+        "COMPUTED",
+        f"Entry tariff ₹{attraction.entry_fee_inr}/person × {num_travelers} traveler(s).",
     )
 
 
@@ -607,7 +571,7 @@ def build_deterministic_stop_prose(
         )
     elif holiday_name:
         tip = f"{holiday_name} holiday: arrive early and confirm gate timings."
-    elif slot.provenance_kind == "UNKNOWN" or slot.provenance == "OSM_ESTIMATE":
+    elif slot.provenance_kind == "UNAVAILABLE" or slot.provenance == "OSM_ESTIMATE":
         tip = "Verify live ticket price and gate hours locally (OSM estimate)."
     elif slot.entry_fee_per_person_inr == Decimal("0.00"):
         tip = "Zero gate fee — check local transit wait times before heading out."

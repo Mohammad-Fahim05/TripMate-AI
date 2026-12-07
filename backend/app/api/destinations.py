@@ -7,10 +7,9 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel
 
 from app.agents.place_provider import CityNotFoundError, PlaceProvider
-from app.schemas.catalog import Provenance
+from app.schemas.catalog import Provenance, TripCatalog
 from app.schemas.plans import CatalogEstimateResponse, DestinationSummary
 from app.services.budget_service import estimate_trip_precheck
-from app.services.catalog_service import TripCatalog
 
 router = APIRouter(prefix="/api/v1", tags=["destinations"])
 
@@ -107,9 +106,7 @@ def get_catalog_estimate(
     budget_inr: Annotated[Decimal, Query(gt=0)],
     nights: Annotated[int, Query(ge=1, le=21)] = 2,
     travelers: Annotated[int, Query(ge=1, le=20)] = 1,
-    transport_preference: Annotated[
-        Literal["any", "train", "bus", "cab", "flight"], Query()
-    ] = "any",
+    transport_preference: Annotated[Literal["any", "flight"], Query()] = "any",
 ) -> CatalogEstimateResponse:
     """Compute deterministic INR tier estimates and recommended tier with zero LLM calls."""
     try:

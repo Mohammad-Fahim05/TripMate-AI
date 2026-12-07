@@ -1,6 +1,5 @@
 export type Provenance = "LIVE" | "ESTIMATE" | "DEMO" | "VERIFIED" | "OSM_ESTIMATE";
-export type ProvenanceKind = "RULE_BASED_ESTIMATE" | "ASSUMPTION_ENVELOPE" | "UNKNOWN";
-export type ScoringPreset = "balanced" | "cheapest" | "fastest";
+export type ProvenanceKind = "LIVE_API" | "CACHED_API" | "COMPUTED" | "UNAVAILABLE";
 
 export interface DestinationSummary {
   city_id: string;
@@ -41,8 +40,8 @@ export interface TripPlanCreateRequest {
   num_travelers: number;
   total_budget_inr: string;
   stay_tier: "budget" | "midrange" | "comfort";
-  transport_preference: "any" | "train" | "bus" | "cab" | "flight";
-  allowed_modes?: ("train" | "bus" | "cab" | "flight")[];
+  transport_preference: "any" | "flight";
+  allowed_modes?: "flight"[];
   pace: "relaxed" | "balanced" | "packed";
   continue_anyway: boolean;
   notes: string;
@@ -51,9 +50,13 @@ export interface TripPlanCreateRequest {
 export interface CostLineItem {
   key: string;
   label: string;
-  amount_inr: string;
+  amount?: string | null;
+  amount_inr?: string;
   provenance_kind: ProvenanceKind;
   calculation_note: string;
+  source?: string | null;
+  retrieved_at?: string | null;
+  tax_status?: "included" | "excluded" | "unknown";
 }
 
 export interface BudgetBreakdown {
@@ -138,7 +141,7 @@ export interface PlanningJobResponse {
 
 export interface TransportOption {
   record_id: string;
-  mode: "train" | "bus" | "cab" | "flight";
+  mode: "flight";
   label: string;
   origin_city_id: string;
   destination_city_id: string;
@@ -168,12 +171,6 @@ export interface RankedTransportOption {
   option: TransportOption;
   score: string;
   comparison_reason: string;
-  total_score?: string;
-  cost_score?: string;
-  time_score?: string;
-  comfort_score?: string;
-  confidence_score?: string;
-  preset_scores?: Record<ScoringPreset, string>;
 }
 
 export interface ValidatedHotelPlan {
@@ -225,12 +222,6 @@ export interface HotelOptionSummary {
   rationale: string;
   is_selected: boolean;
   is_cheaper_alternative: boolean;
-  total_score?: string;
-  cost_score?: string;
-  time_score?: string;
-  comfort_score?: string;
-  confidence_score?: string;
-  preset_scores?: Record<ScoringPreset, string>;
 }
 
 export interface ValidatedActivitySlot {

@@ -6,8 +6,7 @@ import type { BudgetSummary, DestinationSummary, TripPlanCreateRequest } from ".
 import { formatInr } from "../utils/currency";
 import { formatUserFriendlyError } from "../utils/errors";
 
-type TransportMode = "train" | "bus" | "cab" | "flight";
-const ALL_MODES: readonly TransportMode[] = ["train", "bus", "cab", "flight"];
+type TransportMode = "flight";
 
 interface TripPlannerFormProps {
   destinations: DestinationSummary[];
@@ -44,12 +43,7 @@ export function TripPlannerForm({
   const [budgetInr, setBudgetInr] = useState("20000");
   const [stayTier, setStayTier] = useState<"budget" | "midrange" | "comfort">("budget");
   const [tierManuallyOverridden, setTierManuallyOverridden] = useState(false);
-  const [allowedModes, setAllowedModes] = useState<TransportMode[]>([
-    "train",
-    "bus",
-    "cab",
-    "flight",
-  ]);
+  const [allowedModes] = useState<TransportMode[]>(["flight"]);
   const [continueAnyway, setContinueAnyway] = useState(false);
   const [notes, setNotes] = useState("");
   const [inlineError, setInlineError] = useState<string | null>(null);
@@ -65,8 +59,7 @@ export function TripPlannerForm({
           )
         )
       : 2;
-  const transportPreference: TripPlanCreateRequest["transport_preference"] =
-    allowedModes.length === 1 ? allowedModes[0] : "any";
+  const transportPreference: TripPlanCreateRequest["transport_preference"] = "flight";
 
   const estimateQuery = useCatalogEstimate({
     originCity,
@@ -99,18 +92,7 @@ export function TripPlannerForm({
   const friendlySubmitError =
     submitError && !insufficientBudget ? formatUserFriendlyError(submitError) : null;
 
-  function toggleMode(mode: TransportMode) {
-    setAllowedModes((prev) => {
-      if (prev.includes(mode)) {
-        return prev.length === 1 ? prev : prev.filter((m) => m !== mode);
-      }
-      return [...prev, mode];
-    });
-  }
-
   function buildPayload(forceContinueAnyway: boolean): TripPlanCreateRequest {
-    const preference: TripPlanCreateRequest["transport_preference"] =
-      allowedModes.length === 1 ? allowedModes[0] : "any";
     return {
       origin_city: originCity,
       destination_city: destinationCity,
@@ -119,7 +101,7 @@ export function TripPlannerForm({
       num_travelers: numTravelers,
       total_budget_inr: budgetInr,
       stay_tier: stayTier,
-      transport_preference: preference,
+      transport_preference: "flight",
       allowed_modes: allowedModes,
       pace: "balanced",
       continue_anyway: forceContinueAnyway,
@@ -308,35 +290,6 @@ export function TripPlannerForm({
         </div>
       </div>
 
-      <div className="mt-4">
-        <span className="mb-2 block text-xs font-semibold text-[#38424D]">
-          Allowed Transport Modes
-        </span>
-        <div className="flex flex-wrap gap-2">
-          {ALL_MODES.map((mode) => {
-            const active = allowedModes.includes(mode);
-            return (
-              <label
-                key={mode}
-                className={`inline-flex cursor-pointer items-center gap-2 rounded-full border-2 px-3.5 py-1.5 text-xs font-semibold capitalize transition ${
-                  active
-                    ? "border-[#EEC41E] bg-[#EEC41E]/15 text-[#38424D]"
-                    : "border-[#DBDBDB] bg-white text-[#747E88]"
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={active}
-                  onChange={() => toggleMode(mode)}
-                  className="accent-[#EEC41E] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none"
-                />
-                {mode}
-              </label>
-            );
-          })}
-        </div>
-      </div>
-
       <label className="mt-4 block text-xs font-semibold text-[#38424D]">
         <span className="mb-1.5 block">Preferences / Notes (max 1,500 chars)</span>
         <input
@@ -476,7 +429,7 @@ export function TripPlannerForm({
       <div className="mt-5 flex items-center gap-3">
         <button
           type="submit"
-          disabled={isSubmitting || destinations.length === 0}
+          disabled={isSubmitting}
           className="rounded-full bg-[#EEC41E] px-7 py-3 text-sm font-bold text-[#38424D] shadow-traveland-gold transition hover:bg-[#D9B115] focus-visible:ring-2 focus-visible:ring-[#38424D] focus-visible:outline-none disabled:opacity-50"
         >
           {isSubmitting ? "Submitting..." : "Plan Trip"}

@@ -25,7 +25,6 @@ import type {
   DayActivityEditItem,
   Provenance,
   ProvenanceKind,
-  ScoringPreset,
   TransportOption,
   TripPlanDetailResponse,
   ValidatedItineraryDay,
@@ -34,11 +33,6 @@ import { buildHotelBookingUrl, buildTransportBookingUrl } from "../utils/booking
 import { downloadTripIcs } from "../utils/calendarExport";
 import { formatActivityEntryFee, formatInr, formatInrRange } from "../utils/currency";
 import { BudgetBreakdownChart } from "./BudgetBreakdownChart";
-import {
-  OptionScoreBreakdown,
-  PriorityPresetToggle,
-} from "./PriorityScoringControls";
-import { sortHotelOptionsByPreset, sortTransportOptionsByPreset } from "../utils/scoring";
 import { ProvenanceBadge, ProvenanceKindBadge } from "./ProvenanceBadge";
 import { TripMap } from "./TripMap";
 
@@ -106,7 +100,7 @@ function resolveTransportProvenanceKind(option: TransportOption): ProvenanceKind
   if (option.provenance_kind) {
     return option.provenance_kind;
   }
-  return option.mode === "train" ? "RULE_BASED_ESTIMATE" : "ASSUMPTION_ENVELOPE";
+  return option.schedule_provenance === "LIVE" ? "LIVE_API" : "COMPUTED";
 }
 
 export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
@@ -126,7 +120,6 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
   const switchHotel = useSwitchHotel();
   const applyLever = useApplyBudgetLever();
 
-  const [priorityPreset, setPriorityPreset] = useState<ScoringPreset>("balanced");
   const [selectedDayTab, setSelectedDayTab] = useState<number | "all">("all");
   const [transportDetailsOpen, setTransportDetailsOpen] = useState(false);
   const [hotelDetailsOpen, setHotelDetailsOpen] = useState(false);
@@ -136,22 +129,8 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
   const [draftSlots, setDraftSlots] = useState<DayActivityEditItem[]>([]);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const sortedTransportOptions = useMemo(
-    () => sortTransportOptionsByPreset(rankedOptions, priorityPreset),
-    [rankedOptions, priorityPreset]
-  );
-  const sortedHotelOptions = useMemo(
-    () => sortHotelOptionsByPreset(hotelOptions, priorityPreset),
-    [hotelOptions, priorityPreset]
-  );
-  const selectedRankedTransport = useMemo(
-    () => rankedOptions.find((item) => item.option.record_id === transport.option.record_id),
-    [rankedOptions, transport.option.record_id]
-  );
-  const selectedHotelOption = useMemo(
-    () => hotelOptions.find((item) => item.is_selected || item.record_id === hotel.record_id),
-    [hotelOptions, hotel.record_id]
-  );
+  const sortedTransportOptions = rankedOptions;
+  const sortedHotelOptions = hotelOptions;
 
   const nightlyStayGroupInr =
     (Number(hotel.nightly_rate_inr) || 0) * Math.max(1, hotel.rooms_required);
@@ -342,19 +321,6 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
         ) : null}
       </div>
 
-      {(rankedOptions.length > 0 || hotelOptions.length > 0) ? (
-        <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-100 bg-white px-5 py-3 shadow-traveland-card">
-          <div>
-            <p className="text-xs font-bold text-[#38424D]">Priority Scoring Preset</p>
-            <p className="text-[11px] text-[#747E88]">
-              Re-rank transport and hotel candidates instantaneously by cost, time, comfort, and
-              data confidence.
-            </p>
-          </div>
-          <PriorityPresetToggle preset={priorityPreset} onChange={setPriorityPreset} />
-        </div>
-      ) : null}
-
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <div className="print-break-inside-avoid min-w-0 rounded-2xl border border-slate-100 bg-white p-5 shadow-traveland-card sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -428,9 +394,6 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                 <p className="font-medium">{transport.option.calculation_note}</p>
               ) : null}
               <p className="mt-1 text-[11px] text-[#747E88]">{transport.option.source_note}</p>
-              {selectedRankedTransport ? (
-                <OptionScoreBreakdown item={selectedRankedTransport} preset={priorityPreset} />
-              ) : null}
             </div>
           ) : null}
 
@@ -468,7 +431,6 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                           <p className="mt-0.5 text-[10px] text-[#747E88]">
                             {item.comparison_reason}
                           </p>
-                          <OptionScoreBreakdown item={item} preset={priorityPreset} />
                         </td>
                         <td className="px-3 py-2 align-top whitespace-nowrap font-mono text-[#38424D]">
                           {formatDurationHm(item.option.duration_minutes)}
@@ -538,7 +500,7 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                 </span>
               ) : null}
               <ProvenanceKindBadge
-                kind={hotel.provenance_kind ?? "ASSUMPTION_ENVELOPE"}
+                kind={hotel.provenance_kind ?? "COMPUTED"}
                 calculationNote={hotel.calculation_note}
               />
               <ProvenanceBadge label={hotel.provenance} />
@@ -604,9 +566,6 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                 <p className="font-medium">{hotel.calculation_note}</p>
               ) : null}
               <p className="mt-1 text-[11px] text-[#747E88]">{hotel.source_note}</p>
-              {selectedHotelOption ? (
-                <OptionScoreBreakdown item={selectedHotelOption} preset={priorityPreset} />
-              ) : null}
             </div>
           ) : null}
 
@@ -642,7 +601,6 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                             ) : null}
                           </div>
                           <p className="text-[11px] text-[#747E88]">{opt.neighborhood}</p>
-                          <OptionScoreBreakdown item={opt} preset={priorityPreset} />
                         </td>
                         <td className="px-3 py-2 align-top whitespace-nowrap font-mono text-[#38424D]">
                           <div>
@@ -654,7 +612,7 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                           <div className="mt-1 flex flex-wrap items-center gap-1 font-sans">
                             <ProvenanceBadge label={opt.provenance} />
                             <ProvenanceKindBadge
-                              kind={opt.provenance_kind ?? "ASSUMPTION_ENVELOPE"}
+                              kind={opt.provenance_kind ?? "COMPUTED"}
                               calculationNote={opt.calculation_note}
                             />
                           </div>
@@ -1037,8 +995,8 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                           const slotKind: ProvenanceKind =
                             slot.provenance_kind ??
                             (slot.provenance === "OSM_ESTIMATE"
-                              ? "UNKNOWN"
-                              : "RULE_BASED_ESTIMATE");
+                              ? "UNAVAILABLE"
+                              : "COMPUTED");
                           const slotNarrative = slot.narrative || slot.activity_note;
 
                           return (
@@ -1137,7 +1095,7 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                               {formatInr(nightlyStayGroupInr)}
                             </span>
                             <ProvenanceKindBadge
-                              kind={hotel.provenance_kind ?? "ASSUMPTION_ENVELOPE"}
+                              kind={hotel.provenance_kind ?? "COMPUTED"}
                               calculationNote={hotel.calculation_note}
                             />
                             <button

@@ -1,5 +1,7 @@
-"""Pydantic v2 schemas for offline JSON catalogs under data/."""
+"""Pydantic v2 schemas and runtime container for TripMate AI travel entities."""
 
+import math
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Literal
@@ -399,3 +401,81 @@ class CostAssumptionsDataset(ProvenancedRecord):
             source_note=self.source_note,
             last_reviewed=self.last_reviewed,
         )
+
+
+def _great_circle_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    radius_km = 6371.0
+    d_lat = math.radians(lat2 - lat1)
+    d_lon = math.radians(lon2 - lon1)
+    a = (
+        math.sin(d_lat / 2) ** 2
+        + math.cos(math.radians(lat1))
+        * math.cos(math.radians(lat2))
+        * math.sin(d_lon / 2) ** 2
+    )
+    return 2.0 * radius_km * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+
+
+@dataclass(frozen=True)
+class TripCatalog:
+    """In-memory runtime container populated dynamically from live/fixture API providers."""
+
+    cities: tuple[CityRecord, ...] = ()
+    hotels: tuple[HotelRecord, ...] = ()
+    attractions: tuple[AttractionRecord, ...] = ()
+    routes: tuple[RouteRecord, ...] = ()
+    transport_options: TransportOptionsDataset | None = None
+    cost_assumptions: CostAssumptionsDataset | None = None
+    data_notices: tuple[str, ...] = ()
+
+    @property
+    def cities_by_id(self) -> dict[str, CityRecord]:
+        return {city.city_id: city for city in self.cities}
+
+    @property
+    def cities_by_name_lower(self) -> dict[str, CityRecord]:
+        return {city.name.lower(): city for city in self.cities}
+
+    def resolve_city(self, raw_name: str) -> CityRecord | None:
+        cleaned = raw_name.strip().lower()
+        if cleaned in self.cities_by_id:
+            return self.cities_by_id[cleaned]
+        return self.cities_by_name_lower.get(cleaned)
+
+    def get_route(self, origin_city_id: str, destination_city_id: str) -> RouteRecord | None:
+        for route in self.routes:
+            if (
+                route.origin_city_id == origin_city_id
+                and route.destination_city_id == destination_city_id
+            ):
+                return route
+
+        origin_city = self.cities_by_id.get(origin_city_id)
+        dest_city = self.cities_by_id.get(destination_city_id)
+        if origin_city is None or dest_city is None or origin_city_id == destination_city_id:
+            return None
+
+        raw_km = _great_circle_km(
+            origin_city.latitude,
+            origin_city.longitude,
+            dest_city.latitude,
+            dest_city.longitude,
+        )
+        road_km = max(Decimal("20.0"), Decimal(str(round(raw_km, 1))))
+        duration_min = max(45, int(round((float(road_km) / 600.0) * 60)) + 90)
+        return RouteRecord(
+            route_id=f"dyn_route_{origin_city_id}_{destination_city_id}",
+            origin_city_id=origin_city_id,
+            destination_city_id=destination_city_id,
+            distance_km=road_km,
+            duration_minutes=duration_min,
+            distance_source="geoapify",
+            provenance="ESTIMATE",
+            source_note="Great-circle distance envelope pending Geoapify/flight enrichment",
+            last_reviewed=date.today(),
+        )
+
+
+def empty_runtime_catalog() -> TripCatalog:
+    """Create an empty runtime catalog with zero hardcoded city, hotel, or fare assumptions."""
+    return TripCatalog()

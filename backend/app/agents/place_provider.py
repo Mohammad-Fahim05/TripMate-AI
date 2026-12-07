@@ -17,7 +17,6 @@ from pydantic import TypeAdapter
 from sqlalchemy import inspect
 from sqlalchemy.orm import sessionmaker
 
-from app.agents.hotel_pricing import osm_baseline_nightly_rate
 from app.core.decimal_utils import quantize_inr
 from app.core.provider_health import acquire_outbound_slot, get_provider_health_registry
 from app.guardrails.input_guardrails import sanitize_external_place_text
@@ -30,9 +29,9 @@ from app.schemas.catalog import (
     AttractionRecord,
     CityRecord,
     HotelRecord,
+    TripCatalog,
 )
 from app.schemas.trip import StayTier
-from app.services.catalog_service import TripCatalog
 
 logger = logging.getLogger("tripmate.place_provider")
 
@@ -118,10 +117,10 @@ def infer_hotel_classification(
         for kw in ("taj", "oberoi", "itc", "marriott", "hyatt", "radisson", "palace")
     )
     if tourism == "resort" or stars_num >= 4.0 or is_luxury_brand:
-        return category, "comfort", osm_baseline_nightly_rate(city_slug, "comfort")
+        return category, "comfort", Decimal("0.00")
     if tourism in {"hostel", "guest_house"} or (0 < stars_num <= 2.0):
-        return category, "budget", osm_baseline_nightly_rate(city_slug, "budget")
-    return category, "midrange", osm_baseline_nightly_rate(city_slug, "midrange")
+        return category, "budget", Decimal("0.00")
+    return category, "midrange", Decimal("0.00")
 
 
 def _build_synthetic_osm_records(
@@ -141,7 +140,7 @@ def _build_synthetic_osm_records(
             category="guest_house",
             tier="budget",
             neighborhood=f"Central {city_name}",
-            nightly_rate_inr=osm_baseline_nightly_rate(city_slug, "budget"),
+            nightly_rate_inr=Decimal("0.00"),
             max_guests=2,
             latitude=lat,
             longitude=lng,
@@ -157,7 +156,7 @@ def _build_synthetic_osm_records(
             category="hotel",
             tier="midrange",
             neighborhood=f"City Center, {city_name}",
-            nightly_rate_inr=osm_baseline_nightly_rate(city_slug, "midrange"),
+            nightly_rate_inr=Decimal("0.00"),
             max_guests=2,
             latitude=round(min(INDIA_MAX_LAT, lat + 0.006), 6),
             longitude=round(min(INDIA_MAX_LON, lng + 0.006), 6),
@@ -173,7 +172,7 @@ def _build_synthetic_osm_records(
             category="hotel",
             tier="comfort",
             neighborhood=f"Heritage Quarter, {city_name}",
-            nightly_rate_inr=osm_baseline_nightly_rate(city_slug, "comfort"),
+            nightly_rate_inr=Decimal("0.00"),
             max_guests=2,
             latitude=round(max(INDIA_MIN_LAT, lat - 0.006), 6),
             longitude=round(max(INDIA_MIN_LON, lng - 0.006), 6),
@@ -625,7 +624,7 @@ class PlaceProvider:
                     if isinstance(raw_elems, list):
                         elements = [item for item in raw_elems if isinstance(item, dict)]
                     overpass_ok = True
-                    health_registry.record_success("nominatim_overpass")
+                    health_registry.record_success("geoapify")
                     break
                 except (httpx.TimeoutException, httpx.HTTPError, ValueError) as exc:
                     last_overpass_exc = exc
@@ -642,7 +641,7 @@ class PlaceProvider:
                         )
 
             if not overpass_ok and last_overpass_exc is not None:
-                health_registry.record_error("nominatim_overpass", str(last_overpass_exc))
+                health_registry.record_error("geoapify", str(last_overpass_exc))
                 logger.warning(
                     "overpass_fallback_city_center",
                     extra={
@@ -744,7 +743,7 @@ class PlaceProvider:
         except CityNotFoundError:
             raise
         except (httpx.TimeoutException, httpx.HTTPError, ValueError) as exc:
-            get_provider_health_registry().record_error("nominatim_overpass", str(exc))
+            get_provider_health_registry().record_error("geoapify", str(exc))
             logger.warning(
                 "osm_network_fallback",
                 extra={"extra_fields": {"city": cleaned, "reason": str(exc)}},

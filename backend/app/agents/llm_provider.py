@@ -875,8 +875,8 @@ def build_llm_client(
         )
     return GeminiJSONClient(
         provider="gemini",
-        model=settings.llm_model,
-        api_key=settings.llm_api_key,
+        model=settings.gemini_model,
+        api_key=settings.gemini_api_key,
         timeout_seconds=settings.llm_request_timeout_seconds,
         max_tokens_per_job=settings.max_tokens_per_job,
         daily_tracker=daily_tracker,

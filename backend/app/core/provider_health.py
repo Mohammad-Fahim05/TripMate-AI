@@ -11,22 +11,18 @@ from datetime import UTC, datetime
 from typing import Literal
 
 ProviderKey = Literal[
-    "nominatim_overpass",
-    "osrm",
+    "serpapi",
+    "geoapify",
     "open_meteo",
-    "nager_date",
-    "railradar",
 ]
 
 PROVIDER_KEYS: tuple[ProviderKey, ...] = (
-    "nominatim_overpass",
-    "osrm",
+    "serpapi",
+    "geoapify",
     "open_meteo",
-    "nager_date",
-    "railradar",
 )
 
-# Cap concurrent outbound HTTP requests to Nominatim/Overpass/OSRM/RailRadar at 3.
+# Cap concurrent outbound HTTP requests to upstream travel/geo/weather APIs at 3.
 GLOBAL_OUTBOUND_SEMAPHORE = asyncio.Semaphore(3)
 GLOBAL_OUTBOUND_SYNC_SEMAPHORE = threading.BoundedSemaphore(3)
 

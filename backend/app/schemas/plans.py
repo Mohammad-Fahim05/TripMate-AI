@@ -36,7 +36,7 @@ class TripPlanCreateRequest(BaseModel):
     num_travelers: int = 1
     total_budget_inr: str | int = ""
     stay_tier: Literal["budget", "midrange", "comfort"] = "budget"
-    transport_preference: Literal["any", "train", "bus", "cab", "flight"] = "any"
+    transport_preference: Literal["any", "flight"] = "any"
     allowed_modes: list[TransportMode] | None = None
     pace: Literal["relaxed", "balanced", "packed"] = "balanced"
     continue_anyway: bool = False

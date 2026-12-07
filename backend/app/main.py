@@ -2,7 +2,6 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,7 +27,7 @@ from app.core.middleware import (
 from app.core.security import SlidingWindowRateLimiter
 from app.db.checkpointer import CheckpointerManager
 from app.db.session import create_session_factory, create_sqlite_engine
-from app.services.catalog_service import load_and_validate_catalog
+from app.schemas.catalog import empty_runtime_catalog
 from app.services.context_providers import TripContextProvider
 from app.services.session_service import recover_stale_jobs
 from app.services.transport_provider import build_transport_provider
@@ -44,8 +43,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine = create_sqlite_engine(resolved_settings.db_path)
         session_factory = create_session_factory(engine)
         checkpointer_manager = CheckpointerManager(resolved_settings.db_path)
-        data_path = Path(resolved_settings.data_dir) if resolved_settings.data_dir else None
-        catalog = load_and_validate_catalog(data_path)
+        catalog = empty_runtime_catalog()
         transport_provider = build_transport_provider(
             resolved_settings,
             session_factory=session_factory,

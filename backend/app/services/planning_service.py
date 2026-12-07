@@ -13,7 +13,6 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agents.graph import compute_final_budget_summary, execute_trip_planning_graph
-from app.agents.hotel_pricing import compute_seasonal_hotel_rates
 from app.agents.llm_provider import DailyTokenTracker, FakeScenario, build_llm_client
 from app.core.config import Settings
 from app.core.decimal_utils import quantize_inr
@@ -39,7 +38,7 @@ from app.schemas.agents import (
     ValidatedItineraryDay,
     ValidatedTransportPlan,
 )
-from app.schemas.catalog import AttractionRecord
+from app.schemas.catalog import AttractionRecord, TripCatalog
 from app.schemas.plans import (
     AgentEventItem,
     BudgetOptionsResponse,
@@ -49,7 +48,6 @@ from app.schemas.plans import (
 )
 from app.schemas.trip import BudgetSummary, TripProfile
 from app.services.budget_service import build_budget_options_response, compute_budget_levers
-from app.services.catalog_service import TripCatalog
 from app.services.context_providers import DailyWeatherForecast, TripContextProvider
 from app.services.transport_provider import TransportProvider
 
@@ -250,13 +248,22 @@ def _recompute_plan_financials(
         warnings.append(updated_budget.warning_message)
     plan.warnings = warnings
 
-    variance_bands = catalog.cost_assumptions.variance_bands
+    low_mult = (
+        catalog.cost_assumptions.variance_bands.low_multiplier
+        if catalog.cost_assumptions is not None
+        else Decimal("1.00")
+    )
+    high_mult = (
+        catalog.cost_assumptions.variance_bands.high_multiplier
+        if catalog.cost_assumptions is not None
+        else Decimal("1.00")
+    )
     city_hotels = [h for h in catalog.hotels if h.city_id == plan.destination_city_id]
     if plan.hotel.min_nightly_rate_inr is None or plan.hotel.max_nightly_rate_inr is None:
         min_n, max_n = compute_nightly_rate_range(
             plan.hotel.nightly_rate_inr,
-            low_multiplier=variance_bands.low_multiplier,
-            high_multiplier=variance_bands.high_multiplier,
+            low_multiplier=low_mult,
+            high_multiplier=high_mult,
         )
         plan.hotel.min_nightly_rate_inr = min_n
         plan.hotel.max_nightly_rate_inr = max_n
@@ -267,8 +274,8 @@ def _recompute_plan_financials(
         requested_tier=plan.hotel.tier,
         start_date=plan.start_date,
         is_over_budget=not updated_budget.is_feasible,
-        low_multiplier=variance_bands.low_multiplier,
-        high_multiplier=variance_bands.high_multiplier,
+        low_multiplier=low_mult,
+        high_multiplier=high_mult,
         center_lat=dest_city.latitude if dest_city else None,
         center_lng=dest_city.longitude if dest_city else None,
     )
@@ -284,18 +291,12 @@ def _build_validated_hotel_from_record(
 ) -> ValidatedHotelPlan:
     rooms_req = plan.hotel.rooms_required
     nights = plan.hotel.nights
-    variance_bands = catalog.cost_assumptions.variance_bands
-    eff_nightly, min_n, max_n, season = compute_seasonal_hotel_rates(
-        record=hotel_rec,
-        start_date=plan.start_date,
-        low_multiplier=variance_bands.low_multiplier,
-        high_multiplier=variance_bands.high_multiplier,
-    )
+    _ = catalog
+    eff_nightly = quantize_inr(hotel_rec.nightly_rate_inr)
+    min_n = eff_nightly
+    max_n = eff_nightly
     total_hotel = quantize_inr(Decimal(rooms_req) * eff_nightly * Decimal(nights))
-    calc_note = (
-        f"{rooms_req} room(s) × {nights} night(s) × ₹{eff_nightly}/night "
-        f"({season.label}, {season.multiplier}×)"
-    )
+    calc_note = f"{rooms_req} room(s) × {nights} night(s) × ₹{eff_nightly}/night"
     return ValidatedHotelPlan(
         record_id=hotel_rec.record_id,
         city_id=hotel_rec.city_id,
@@ -307,15 +308,15 @@ def _build_validated_hotel_from_record(
         min_nightly_rate_inr=min_n,
         max_nightly_rate_inr=max_n,
         nightly_range_inr=[min_n, max_n],
-        season_label=season.label,
-        season_multiplier=season.multiplier,
+        season_label="Live Quote",
+        season_multiplier=Decimal("1.00"),
         rooms_required=rooms_req,
         nights=nights,
         total_hotel_inr=total_hotel,
         latitude=hotel_rec.latitude,
         longitude=hotel_rec.longitude,
         provenance=hotel_rec.provenance,
-        provenance_kind="ASSUMPTION_ENVELOPE",
+        provenance_kind="LIVE_API" if eff_nightly > Decimal("0.00") else "UNAVAILABLE",
         calculation_note=calc_note,
         source_note=hotel_rec.source_note,
         rationale=rationale,

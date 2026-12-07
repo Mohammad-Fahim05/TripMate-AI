@@ -8,8 +8,8 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.core.decimal_utils import quantize_inr, to_decimal
+from app.schemas.catalog import TripCatalog
 from app.schemas.trip import TripProfile
-from app.services.catalog_service import TripCatalog
 
 REQUIRED_FIELDS = (
     "origin_city",

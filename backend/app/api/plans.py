@@ -12,6 +12,7 @@ from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.guardrails.input_guardrails import InputGuardrailError, sanitize_and_validate_input
 from app.models.entities import AgentEventModel, PlanningJobModel, SessionModel, utc_now
+from app.schemas.catalog import TripCatalog
 from app.schemas.plans import (
     ApplyBudgetLeverRequest,
     BudgetOptionsResponse,
@@ -25,7 +26,6 @@ from app.schemas.plans import (
     TripPlanSummaryItem,
 )
 from app.services.budget_service import evaluate_budget
-from app.services.catalog_service import TripCatalog
 from app.services.planning_service import (
     apply_plan_budget_lever,
     build_plan_detail_response,

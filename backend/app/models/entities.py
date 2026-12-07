@@ -181,19 +181,3 @@ class CachedRouteModel(Base):
     fetched_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )
-
-
-class CachedRailScheduleModel(Base):
-    """Persistent 24-hour SQLite cache for optional RailRadar train schedules."""
-
-    __tablename__ = "cached_rail_schedules"
-
-    route_key: Mapped[str] = mapped_column(String(160), primary_key=True)
-    origin_city_id: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
-    destination_city_id: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
-    train_number: Mapped[str] = mapped_column(String(32), nullable=False)
-    train_name: Mapped[str] = mapped_column(String(160), nullable=False)
-    duration_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
-    fetched_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, nullable=False
-    )
