@@ -21,7 +21,7 @@ class HealthResponse(BaseModel):
     app_name: str
     version: str
     environment: Literal["development", "staging", "production"]
-    data_mode: Literal["live", "catalog"]
+    data_mode: Literal["live", "fixture"]
     default_currency: Literal["INR"]
     llm_provider: Literal["fake", "gemini"]
     providers: dict[str, ProviderHealthStatus] = Field(default_factory=dict)

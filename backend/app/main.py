@@ -59,7 +59,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             catalog=catalog,
             session_factory=session_factory,
             allow_live_network=live_data,
-            strict_catalog_only=not live_data,
+            strict_catalog_only=False,
         )
         app.state.transport_provider = transport_provider
         app.state.context_provider = TripContextProvider(offline_mode=not live_data)

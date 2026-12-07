@@ -183,7 +183,7 @@ class RouteRecord(ProvenancedRecord):
     destination_city_id: str
     distance_km: Decimal
     duration_minutes: int = Field(gt=0)
-    distance_source: Literal["osrm", "haversine_1.3_fallback"]
+    distance_source: Literal["geoapify", "osrm", "haversine_1.3_fallback"]
 
     @field_validator("route_id", "origin_city_id", "destination_city_id")
     @classmethod

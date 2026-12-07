@@ -181,3 +181,33 @@ class CachedRouteModel(Base):
     fetched_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )
+
+
+class ProviderCacheEntryModel(Base):
+    """Generic SQLite TTL cache for SerpApi (6h) and Geoapify (7d) API payloads."""
+
+    __tablename__ = "provider_cache_entries"
+
+    cache_key: Mapped[str] = mapped_column(String(255), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    retrieved_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), index=True, nullable=False
+    )
+
+
+class MonthlyApiQuotaModel(Base):
+    """Persistent monthly upstream API request counter (e.g., SerpApi 240/250 guard)."""
+
+    __tablename__ = "monthly_api_quotas"
+
+    quota_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    year_month: Mapped[str] = mapped_column(String(7), nullable=False)
+    request_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
