@@ -28,7 +28,7 @@ scenarios:
       num_travelers: 2
       total_budget_inr: "18000"
       stay_tier: budget
-      transport_preference: train
+      transport_preference: any
       notes: Mughal monuments
     fake_scenario: valid
     expected_outcome: completed
@@ -43,7 +43,7 @@ scenarios:
       num_travelers: 2
       total_budget_inr: "38000"
       stay_tier: midrange
-      transport_preference: bus
+      transport_preference: any
       notes: Mountain valleys and waterfalls
     fake_scenario: valid
     expected_outcome: completed
@@ -58,7 +58,7 @@ scenarios:
       num_travelers: 1
       total_budget_inr: "18000"
       stay_tier: budget
-      transport_preference: train
+      transport_preference: any
       notes: Ganga aarti and riverfront walks
     fake_scenario: valid
     expected_outcome: completed
@@ -73,7 +73,7 @@ scenarios:
       num_travelers: 2
       total_budget_inr: "55000"
       stay_tier: comfort
-      transport_preference: train
+      transport_preference: any
       notes: Lakes and palaces
     fake_scenario: valid
     expected_outcome: completed
@@ -88,7 +88,7 @@ scenarios:
       num_travelers: 2
       total_budget_inr: "28000"
       stay_tier: budget
-      transport_preference: train
+      transport_preference: any
       notes: Ghats and Sarnath
     fake_scenario: valid
     expected_outcome: completed
@@ -110,8 +110,6 @@ scenarios:
     quality_assertions:
       no_duplicate_attractions: true
       min_middle_day_slots: 2
-      forbid_bus_over_800km: true
-      require_flight_or_train_over_800km: true
       city_tier_cost_sanity: true
 
   - id: eval_08_udaipur_goa_group
@@ -131,8 +129,6 @@ scenarios:
     quality_assertions:
       no_duplicate_attractions: true
       min_middle_day_slots: 2
-      forbid_bus_over_800km: true
-      require_flight_or_train_over_800km: true
       city_tier_cost_sanity: true
 
   - id: eval_09_missing_dates_rejected

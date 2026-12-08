@@ -7,8 +7,8 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from app.agents.place_provider import CityNotFoundError
 from app.core.config import Settings, get_settings
+from app.core.errors import CityNotFoundError
 from app.db.session import get_db
 from app.guardrails.input_guardrails import InputGuardrailError, sanitize_and_validate_input
 from app.models.entities import AgentEventModel, PlanningJobModel, SessionModel, utc_now

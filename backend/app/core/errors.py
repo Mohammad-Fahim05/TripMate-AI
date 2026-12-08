@@ -14,6 +14,10 @@ from app.core.middleware import REQUEST_ID_HEADER
 logger = logging.getLogger("tripmate.errors")
 
 
+class CityNotFoundError(ValueError):
+    """Raised when a requested destination or origin city cannot be resolved."""
+
+
 def _resolve_request_id(request: Request) -> str | None:
     state_id = getattr(request.state, "request_id", None)
     if isinstance(state_id, str) and state_id:

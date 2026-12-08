@@ -10,9 +10,9 @@ from typing import Literal
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.agents.place_provider import CityNotFoundError
 from app.core.config import Settings
 from app.core.decimal_utils import quantize_inr
+from app.core.errors import CityNotFoundError
 from app.providers.gemini import GeminiProvider
 from app.providers.geoapify import AttractionPlace, GeoapifyProvider, GeocodedCity
 from app.providers.open_meteo import OpenMeteoProvider, WeatherDay
