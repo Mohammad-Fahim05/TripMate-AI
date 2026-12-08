@@ -25,6 +25,7 @@ def main() -> None:
 
     os.environ["DB_PATH"] = str(db_path)
     os.environ["LLM_PROVIDER"] = "fake"
+    os.environ["DATA_MODE"] = os.environ.get("E2E_DATA_MODE", "fixture")
     os.environ["CORS_ORIGINS"] = cors_origin
 
     cfg = Config(str(BACKEND_DIR / "alembic.ini"))

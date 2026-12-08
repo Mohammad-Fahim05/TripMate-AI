@@ -156,9 +156,12 @@ def test_resolve_trip_grounding_live_mocked_and_haversine_fallback(tmp_path: Pat
         )
 
         assert resources.catalog.cities[1].name == "Kochi"
-        assert resources.catalog.routes[0].distance_source == "haversine_1.3_fallback"
-        assert any("approximate great-circle fallback" in n for n in resources.data_notices)
+        assert resources.catalog.routes[0].distance_source == "haversine_straight_line"
+        assert any("straight-line distance (approximate)" in n for n in resources.data_notices)
+        assert any("weather forecast unavailable" in n.lower() for n in resources.data_notices)
         assert any("hours" in n.lower() for n in resources.data_notices)
+        assert resources.transport_options[0].distance_source == "haversine_straight_line"
+        assert resources.transport_options[0].distance_is_approximate is True
         assert resources.transport_options[0].airline == "IndiGo"
         assert resources.transport_options[0].provenance_kind == "LIVE_API"
         assert resources.catalog.hotels[0].rating == 4.5

@@ -152,7 +152,7 @@ export interface TransportOption {
   schedule_provenance: Provenance;
   fare_provenance: Provenance;
   provenance_kind?: ProvenanceKind;
-  distance_source?: "osrm" | "haversine_1.25_fallback";
+  distance_source?: "geoapify" | "osrm" | "haversine_straight_line";
   distance_is_approximate?: boolean;
   calculation_note?: string;
   source_note: string;
@@ -200,7 +200,7 @@ export interface ValidatedHotelPlan {
   longitude: number;
   provenance: Provenance;
   provenance_kind?: ProvenanceKind;
-  distance_source?: "osrm" | "haversine_1.25_fallback";
+  distance_source?: "geoapify" | "osrm" | "haversine_straight_line";
   distance_is_approximate?: boolean;
   calculation_note?: string;
   source_note: string;
@@ -226,7 +226,7 @@ interface HotelOptionSummary {
   total_hotel_inr: string;
   provenance: Provenance;
   provenance_kind?: ProvenanceKind;
-  distance_source?: "osrm" | "haversine_1.25_fallback";
+  distance_source?: "geoapify" | "osrm" | "haversine_straight_line";
   distance_is_approximate?: boolean;
   calculation_note?: string;
   rationale: string;
@@ -254,7 +254,7 @@ interface ValidatedActivitySlot {
   longitude: number;
   provenance: Provenance;
   provenance_kind?: ProvenanceKind;
-  distance_source?: "osrm" | "haversine_1.25_fallback";
+  distance_source?: "geoapify" | "osrm" | "haversine_straight_line";
   distance_is_approximate?: boolean;
   calculation_note?: string;
   opening_hours_text?: string;
@@ -301,6 +301,7 @@ export interface FinalTripPlanPayload {
   travel_tips: string[];
   warnings: string[];
   data_notices?: string[];
+  weather_available?: boolean;
   provenance_summary: Record<string, Provenance>;
 }
 

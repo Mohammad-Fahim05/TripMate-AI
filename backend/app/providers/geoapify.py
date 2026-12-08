@@ -67,7 +67,7 @@ class AttractionPlace(BaseModel):
 
 
 class RouteDistance(BaseModel):
-    """Driving/transit route distance & duration with explicit Haversine approximation flag."""
+    """Route distance & duration (Geoapify road route or straight-line Haversine fallback)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -297,7 +297,7 @@ class GeoapifyProvider:
         origin_coords: tuple[float, float],
         dest_coords: tuple[float, float],
     ) -> RouteDistance:
-        """Compute driving distance via Geoapify Routing with Haversine approximate fallback."""
+        """Compute driving distance via Geoapify Routing with straight-line Haversine fallback."""
         o_lat, o_lng = origin_coords
         d_lat, d_lng = dest_coords
         cache_key = (
@@ -359,16 +359,18 @@ class GeoapifyProvider:
         origin_coords: tuple[float, float],
         dest_coords: tuple[float, float],
     ) -> RouteDistance:
-        straight_km = haversine_km(
-            origin_coords[0], origin_coords[1], dest_coords[0], dest_coords[1]
+        straight_km = max(
+            1.0,
+            haversine_km(
+                origin_coords[0], origin_coords[1], dest_coords[0], dest_coords[1]
+            ),
         )
-        approx_road_km = max(1.0, straight_km * 1.25)
-        duration_min = max(5, int(round((approx_road_km / 45.0) * 60.0)))
+        duration_min = max(5, int(round((straight_km / 60.0) * 60.0)))
         return RouteDistance(
-            distance_km=quantize_inr(Decimal(str(approx_road_km))),
+            distance_km=quantize_inr(Decimal(str(straight_km))),
             duration_min=duration_min,
             is_approximate=True,
-            source="Haversine Fallback (Approximate)",
+            source="Straight-line distance (approximate)",
             retrieved_at=utc_iso_now(),
             provenance_kind="COMPUTED",
         )

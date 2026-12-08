@@ -105,6 +105,8 @@ def _transport_option_from_flight(
     *,
     origin_city_id: str,
     dest_city_id: str,
+    distance_source: Literal["geoapify", "osrm", "haversine_straight_line"] = "geoapify",
+    distance_is_approximate: bool = False,
 ) -> TransportOption:
     prov_badge: Literal["LIVE", "ESTIMATE"] = (
         "LIVE" if flight.provenance_kind == "LIVE_API" else "ESTIMATE"
@@ -126,6 +128,8 @@ def _transport_option_from_flight(
         schedule_provenance=prov_badge,
         fare_provenance=prov_badge,
         provenance_kind=flight.provenance_kind,
+        distance_source=distance_source,
+        distance_is_approximate=distance_is_approximate,
         calculation_note=(
             f"SerpApi Google Flights total fare ₹{quantize_inr(flight.price_inr)} "
             f"({stops_label}, retrieved {flight.retrieved_at})."
@@ -282,16 +286,19 @@ def resolve_trip_grounding(
     )
     if route_dist.is_approximate:
         notices.append(
-            "Intercity distance uses approximate great-circle fallback "
-            "(Geoapify Routing unavailable)."
+            "Intercity distance uses straight-line distance (approximate) "
+            "because Geoapify Routing was unavailable (not road distance)."
         )
+    route_distance_source: Literal["geoapify", "osrm", "haversine_straight_line"] = (
+        "geoapify" if not route_dist.is_approximate else "haversine_straight_line"
+    )
     route_rec = RouteRecord(
         route_id=f"rt_{origin_rec.city_id}_{dest_rec.city_id}",
         origin_city_id=origin_rec.city_id,
         destination_city_id=dest_rec.city_id,
         distance_km=max(Decimal("1.00"), route_dist.distance_km),
         duration_minutes=max(1, route_dist.duration_min),
-        distance_source="geoapify" if not route_dist.is_approximate else "haversine_1.3_fallback",
+        distance_source=route_distance_source,
         provenance="LIVE" if not route_dist.is_approximate else "OSM_ESTIMATE",
         source_note=f"{route_dist.source} ({route_dist.retrieved_at})",
         last_reviewed=date.today(),
@@ -321,6 +328,8 @@ def resolve_trip_grounding(
             flt,
             origin_city_id=origin_rec.city_id,
             dest_city_id=dest_rec.city_id,
+            distance_source=route_distance_source,
+            distance_is_approximate=route_dist.is_approximate,
         )
         for idx, flt in enumerate(flights, start=1)
     ]
@@ -341,6 +350,8 @@ def resolve_trip_grounding(
                 schedule_provenance="ESTIMATE",
                 fare_provenance="ESTIMATE",
                 provenance_kind="UNAVAILABLE",
+                distance_source=route_distance_source,
+                distance_is_approximate=route_dist.is_approximate,
                 calculation_note=(
                     serpapi.last_notice
                     or "SerpApi flight quotes unavailable; check live fares externally."
@@ -405,8 +416,8 @@ def resolve_trip_grounding(
         )
         for dt, w in weather_raw.items()
     }
-    if not weather_by_date and (start_date - date.today()).days <= 16:
-        notices.append("Open-Meteo daily forecast unavailable for selected dates.")
+    if not weather_by_date:
+        notices.append("Weather forecast unavailable — itinerary not weather-adjusted.")
 
     catalog = TripCatalog(
         cities=tuple([origin_rec, dest_rec]),

@@ -43,6 +43,8 @@ class TransportOption(BaseModel):
     schedule_provenance: Provenance
     fare_provenance: Provenance
     provenance_kind: ProvenanceKind = "UNAVAILABLE"
+    distance_source: Literal["geoapify", "osrm", "haversine_straight_line"] | None = None
+    distance_is_approximate: bool = False
     calculation_note: str = ""
     source_note: str
     rationale: str = ""

@@ -98,6 +98,25 @@ def _verify_sprint1_quality(
     if selected_mode != "flight":
         failures.append(f"non_flight_mode_selected:{selected_mode}")
 
+    # 4. Non-overlapping daily slots with valid start_hour < end_hour
+    for day in days:
+        prev_end = -1
+        for slot in day["slots"]:
+            start_h = int(slot["start_hour"])
+            end_h = int(slot["end_hour"])
+            if start_h >= end_h or start_h < prev_end:
+                failures.append(f"invalid_or_overlapping_slot:day_{day['day_number']}")
+                break
+            prev_end = end_h
+
+    # 5. Explicit weather_available + weather-unavailable notice invariant
+    if not isinstance(plan.get("weather_available"), bool):
+        failures.append("missing_weather_available_flag")
+    elif plan["weather_available"] is False and not any(
+        "weather forecast unavailable" in str(n).lower() for n in plan.get("data_notices", [])
+    ):
+        failures.append("missing_weather_unavailable_notice")
+
     return failures
 
 

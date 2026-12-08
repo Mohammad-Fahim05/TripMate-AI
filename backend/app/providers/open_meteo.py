@@ -64,6 +64,8 @@ class OpenMeteoProvider:
         self._data_mode = data_mode
         self._http_client = http_client
         self._timeout_seconds = timeout_seconds
+        self.last_status: Literal["not_called", "ok", "unavailable", "fixture"] = "not_called"
+        self.last_error: str | None = None
 
     def get_forecast(
         self,
@@ -73,10 +75,14 @@ class OpenMeteoProvider:
         start_date: date,
         end_date: date,
     ) -> dict[date, WeatherDay]:
-        """Return {date: WeatherDay} for trip dates, falling back silently to {} on error."""
+        """Return {date: WeatherDay} for trip dates, tracking availability on error/empty."""
         if self._data_mode == "fixture" and self._http_client is None:
+            self.last_status = "fixture"
+            self.last_error = None
             return {}
         if self._http_client is None and (start_date - date.today()).days > 16:
+            self.last_status = "unavailable"
+            self.last_error = "Selected dates are beyond the 16-day forecast window."
             return {}
 
         params = {
@@ -104,10 +110,18 @@ class OpenMeteoProvider:
                 payload = resp.json()
         except (httpx.HTTPError, httpx.TimeoutException, ValueError) as exc:
             registry.record_error("open_meteo", str(exc))
+            self.last_status = "unavailable"
+            self.last_error = str(exc)
             logger.debug("open_meteo_silent_fallback", extra={"extra_fields": {"error": str(exc)}})
             return {}
 
         parsed = _parse_forecast_payload(payload)
+        if not parsed:
+            self.last_status = "unavailable"
+            self.last_error = "Open-Meteo returned empty daily forecast."
+            return {}
+        self.last_status = "ok"
+        self.last_error = None
         registry.record_success("open_meteo")
         return parsed
 

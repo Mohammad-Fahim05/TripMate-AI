@@ -19,7 +19,7 @@ scenarios:
       city_tier_cost_sanity: true
 
   - id: eval_02_delhi_agra_weekend
-    description: Weekend Delhi to Agra trip via train
+    description: Weekend Delhi to Agra trip
     request:
       origin_city: Delhi
       destination_city: Agra
@@ -32,6 +32,10 @@ scenarios:
       notes: Mughal monuments
     fake_scenario: valid
     expected_outcome: completed
+    quality_assertions:
+      no_duplicate_attractions: true
+      min_middle_day_slots: 2
+      city_tier_cost_sanity: true
 
   - id: eval_03_delhi_manali_mountain
     description: 4-day Delhi to Manali midrange trip
@@ -47,6 +51,10 @@ scenarios:
       notes: Mountain valleys and waterfalls
     fake_scenario: valid
     expected_outcome: completed
+    quality_assertions:
+      no_duplicate_attractions: true
+      min_middle_day_slots: 2
+      city_tier_cost_sanity: true
 
   - id: eval_04_delhi_rishikesh_solo
     description: 3-day solo Delhi to Rishikesh trip
@@ -62,6 +70,10 @@ scenarios:
       notes: Ganga aarti and riverfront walks
     fake_scenario: valid
     expected_outcome: completed
+    quality_assertions:
+      no_duplicate_attractions: true
+      min_middle_day_slots: 2
+      city_tier_cost_sanity: true
 
   - id: eval_05_jaipur_udaipur_comfort
     description: 3-day Jaipur to Udaipur comfort trip
@@ -77,9 +89,13 @@ scenarios:
       notes: Lakes and palaces
     fake_scenario: valid
     expected_outcome: completed
+    quality_assertions:
+      no_duplicate_attractions: true
+      min_middle_day_slots: 2
+      city_tier_cost_sanity: true
 
   - id: eval_06_delhi_varanasi_rail
-    description: 3-day Delhi to Varanasi rail trip
+    description: 3-day Delhi to Varanasi trip
     request:
       origin_city: Delhi
       destination_city: Varanasi
@@ -92,9 +108,13 @@ scenarios:
       notes: Ghats and Sarnath
     fake_scenario: valid
     expected_outcome: completed
+    quality_assertions:
+      no_duplicate_attractions: true
+      min_middle_day_slots: 2
+      city_tier_cost_sanity: true
 
   - id: eval_07_delhi_goa_flight
-    description: 4-day Delhi to Goa flight trip (1,968 km long-haul policy excludes bus/cab)
+    description: 4-day Delhi to Goa flight trip
     request:
       origin_city: Delhi
       destination_city: Goa
@@ -113,7 +133,7 @@ scenarios:
       city_tier_cost_sanity: true
 
   - id: eval_08_udaipur_goa_group
-    description: 3-day 4-traveler Udaipur to Goa group trip (> 800 km flight/train only)
+    description: 3-day 4-traveler Udaipur to Goa group trip
     request:
       origin_city: Udaipur
       destination_city: Goa
