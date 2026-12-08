@@ -331,7 +331,7 @@ class FakeLLM:
                 return json.dumps(
                     {
                         "selected_record_id": "trn_hallucinated_999",
-                        "rationale": "Fastest express train.",
+                        "rationale": "Selected flight option.",
                     }
                 )
             if self.scenario == "prompt_injection":
@@ -607,7 +607,7 @@ class FakeLLM:
                     elif prov_kind == "UNKNOWN":
                         tip_text = "Unpublished OSM fee — verify ticket price on-site."
                     else:
-                        tip_text = "Verify counter timings & local auto/cab fares before departing."
+                        tip_text = "Verify venue hours and transfer options before departing."
                     stop_narratives.append(
                         {
                             "day_number": d_num,

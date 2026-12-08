@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("Delhi to Jaipur trip, consumer UI copy, INR formatting, Technical Details drawer, activity edit, and mobile layout", async ({
+test("Delhi to Jaipur real-pipeline E2E: form, fallback badges, edit, switch, reload, and mobile history delete", async ({
   page,
 }) => {
   await page.goto("/");
@@ -12,9 +12,7 @@ test("Delhi to Jaipur trip, consumer UI copy, INR formatting, Technical Details 
     })
   ).toBeVisible();
   await expect(page.getByRole("link", { name: "Plan Trip" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Destinations" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /How It Works/i })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: /Data & Trust/i })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Destinations" })).toHaveCount(0);
   await expect(page.getByText("Plan smart, budget-checked trips across India.")).toBeVisible();
   await expect(
     page.getByText("Map & place data © OpenStreetMap contributors · Prices shown are estimates.")
@@ -40,7 +38,7 @@ test("Delhi to Jaipur trip, consumer UI copy, INR formatting, Technical Details 
 
   // Wait for human progress completion & inspect Technical Details drawer toggle
   await expect(page.getByRole("heading", { name: /Trip Plan Ready/i })).toBeVisible({
-    timeout: 20_000,
+    timeout: 25_000,
   });
   const techToggle = page.getByRole("button", { name: /Technical & Guardrail Details/i });
   await expect(techToggle).toHaveAttribute("aria-expanded", "false");
@@ -49,51 +47,50 @@ test("Delhi to Jaipur trip, consumer UI copy, INR formatting, Technical Details 
   await expect(techToggle).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByText(/Total time:/i)).toBeVisible();
 
-  // Validated result checks: Disclaimer banner, Trip Cost Estimate, INR formatting, foreign fee note, provenance & accessible map
+  // Validated result checks: Disclaimer banner, honest fallback notices, Budget Summary, INR formatting & map
   await expect(page.getByRole("heading", { name: /Delhi → Jaipur/i })).toBeVisible();
   await expect(
     page.getByText("Estimates only — verify fares, schedules, and entry fees before booking.")
   ).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Trip Cost Estimate" })).toBeVisible();
   await expect(
-    page.getByText(/Based on typical local rates · Reviewed Dec 2026/i)
+    page.getByText(/Weather forecast unavailable — itinerary not weather-adjusted/i)
   ).toBeVisible();
-  await expect(page.getByText(/Range:\s*₹[\d,]+\s*–\s*₹[\d,]+/)).toBeVisible();
-  await expect(page.getByText(/Foreign nationals:\s*₹550\/person/i)).toBeVisible();
+  await expect(
+    page.getByText(/Straight-line distance \(approximate\)/i).first()
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Budget Summary" })).toBeVisible();
+  await expect(page.getByText(/Verified Subtotal \(Flights \+ Hotel\)/i)).toBeVisible();
   await expect(page.getByRole("region", { name: /Interactive trip map showing/i })).toBeVisible();
-  await expect(page.getByText("ESTIMATE").first()).toBeVisible();
-  await expect(page.getByText("DEMO").first()).toBeVisible();
+  await expect(page.getByText(/CACHED_API|Cached API/i).first()).toBeVisible();
 
-  // Remove the first paid attraction (Amer Fort) and confirm cost estimate updates
-  const removeAmerBtn = page.getByRole("button", { name: "Remove Amer Fort" });
-  await expect(removeAmerBtn).toBeVisible();
-  const initialSummaryText = await page.getByLabel("Generated Trip Plan").innerText();
-  await removeAmerBtn.click();
+  // Remove first scheduled attraction and confirm itinerary updates
+  const removeBtn = page.locator('button[aria-label^="Remove "]').first();
+  await expect(removeBtn).toBeVisible();
+  const removedAriaLabel = (await removeBtn.getAttribute("aria-label")) ?? "";
+  await removeBtn.click();
+  await expect(page.getByRole("button", { name: removedAriaLabel })).toHaveCount(0, {
+    timeout: 10_000,
+  });
 
-  await expect(removeAmerBtn).toBeHidden({ timeout: 10_000 });
-  await expect(async () => {
-    const updatedText = await page.getByLabel("Generated Trip Plan").innerText();
-    expect(updatedText).not.toEqual(initialSummaryText);
-  }).toPass({ timeout: 10_000 });
-
-  // Edit Day 2 to pick a free-entry attraction and verify "Free" label renders cleanly
+  // Edit Day 2 to pick another grounded Geoapify fixture attraction
   const editDayBtns = page.getByRole("button", { name: "Edit Day" });
   await editDayBtns.nth(1).click();
-  await page.getByLabel("Activity 1 Attraction").selectOption("att_jai_07");
+  await page.getByLabel("Activity 1 Attraction").selectOption("fix_place_4");
   await page.getByRole("button", { name: "Save Day Changes" }).click();
-  await expect(page.getByText("Jal Mahal Lake Promenade")).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByText("Free").first()).toBeVisible();
-
-  // Switch transport mode from train to bus and verify cost updates
-  const afterRemoveText = await page.getByLabel("Generated Trip Plan").innerText();
-  const switchBusBtn = page.getByRole("button", {
-    name: "Select transport bus rate_bus_intercity_delhi_jaipur",
+  await expect(page.getByText("Botanical Step Garden", { exact: true })).toBeVisible({
+    timeout: 10_000,
   });
-  await expect(switchBusBtn).toBeVisible();
-  await switchBusBtn.click();
+
+  // Switch flight option and verify budget summary / plan updates
+  const beforeSwitchText = await page.getByLabel("Generated Trip Plan").innerText();
+  const switchFlightBtn = page
+    .locator('button[aria-label^="Select transport flight "]:not([disabled])')
+    .first();
+  await expect(switchFlightBtn).toBeVisible();
+  await switchFlightBtn.click();
   await expect(async () => {
     const afterSwitchText = await page.getByLabel("Generated Trip Plan").innerText();
-    expect(afterSwitchText).not.toEqual(afterRemoveText);
+    expect(afterSwitchText).not.toEqual(beforeSwitchText);
   }).toPass({ timeout: 10_000 });
 
   // Regenerate Day 1 and confirm day section remains populated cleanly
@@ -116,7 +113,7 @@ test("Delhi to Jaipur trip, consumer UI copy, INR formatting, Technical Details 
     page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   expect(await checkNoHorizontalOverflow()).toBe(true);
   await expect(page.getByRole("button", { name: "Plan Trip" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Trip Cost Estimate" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Budget Summary" })).toBeVisible();
   await expect(page.getByRole("region", { name: /Interactive trip map showing/i })).toBeVisible();
 
   await page.getByRole("button", { name: /session history/i }).click();

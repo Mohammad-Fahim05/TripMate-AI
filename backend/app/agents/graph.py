@@ -617,6 +617,17 @@ def build_trip_graph(
             center_lng=destination_city.longitude if destination_city else None,
         )
 
+        weather_available = any(
+            day.temp_max_c is not None and day.temp_min_c is not None
+            for day in itinerary_plan.days
+        )
+        if not weather_available and not any(
+            "weather forecast unavailable" in n.lower() for n in data_notices
+        ):
+            data_notices.append(
+                "Weather forecast unavailable — itinerary not weather-adjusted."
+            )
+
         final_payload = FinalTripPlanPayload(
             origin_city_id=profile.origin_city_id,
             origin_city_name=profile.origin_city_name,
@@ -639,6 +650,7 @@ def build_trip_graph(
             travel_tips=tips,
             warnings=all_warnings,
             data_notices=data_notices,
+            weather_available=weather_available,
             provenance_summary=provenance_summary,
         )
 
@@ -719,6 +731,17 @@ def execute_trip_planning_graph(
         )
     )
     route = catalog.get_route(profile.origin_city_id, profile.destination_city_id)
+    if route is not None:
+        is_approx_route = route.distance_source == "haversine_straight_line"
+        resolved_transport_options = [
+            opt.model_copy(
+                update={
+                    "distance_source": opt.distance_source or route.distance_source,
+                    "distance_is_approximate": opt.distance_is_approximate or is_approx_route,
+                }
+            )
+            for opt in resolved_transport_options
+        ]
     distance_km = route.distance_km if route is not None else Decimal("300.0")
     filtered_options, policy_warnings, excluded_bus_hours = apply_transport_policy(
         options=resolved_transport_options,

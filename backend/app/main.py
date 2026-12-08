@@ -8,7 +8,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import inspect
 
 from app.agents.llm_provider import DailyTokenTracker
-from app.agents.place_provider import PlaceProvider
 from app.api.destinations import router as destinations_router
 from app.api.health import router as health_router
 from app.api.jobs import router as jobs_router
@@ -55,12 +54,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.checkpointer_manager = checkpointer_manager
         app.state.checkpointer = checkpointer_manager.saver
         app.state.catalog = catalog
-        app.state.place_provider = PlaceProvider(
-            catalog=catalog,
-            session_factory=session_factory,
-            allow_live_network=live_data,
-            strict_catalog_only=False,
-        )
         app.state.transport_provider = transport_provider
         app.state.context_provider = TripContextProvider(offline_mode=not live_data)
         app.state.daily_token_tracker = DailyTokenTracker(

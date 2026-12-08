@@ -6,8 +6,8 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel
 
-from app.agents.place_provider import CityNotFoundError, PlaceProvider
 from app.core.config import Settings
+from app.core.errors import CityNotFoundError
 from app.schemas.catalog import Provenance, TripCatalog
 from app.schemas.plans import CatalogEstimateResponse, DestinationSummary
 from app.services.budget_service import estimate_trip_precheck
@@ -38,12 +38,7 @@ def _catalog_with_cities(
             if raise_on_not_found:
                 raise CityNotFoundError(str(exc)) from exc
             return base_catalog
-    place_provider: PlaceProvider | None = getattr(request.app.state, "place_provider", None)
-    if place_provider is None:
-        return base_catalog
-    return place_provider.build_catalog_for_queries(
-        *city_queries, raise_on_not_found=raise_on_not_found
-    )
+    return base_catalog
 
 
 class AttractionSummary(BaseModel):

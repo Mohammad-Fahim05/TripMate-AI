@@ -67,8 +67,14 @@ class Settings(BaseSettings):
     default_currency: Literal["INR"] = "INR"
 
     llm_provider: Literal["gemini", "fake"] = "fake"
-    gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_api_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("GEMINI_API_KEY", "LLM_API_KEY"),
+    )
+    gemini_model: str = Field(
+        default="gemini-3.5-flash-lite",
+        validation_alias=AliasChoices("GEMINI_MODEL", "LLM_MODEL"),
+    )
     serpapi_api_key: str = ""
     geoapify_api_key: str = ""
     open_meteo_base_url: str = "https://api.open-meteo.com/v1/forecast"

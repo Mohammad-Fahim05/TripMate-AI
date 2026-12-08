@@ -187,7 +187,7 @@ class RouteRecord(ProvenancedRecord):
     destination_city_id: str
     distance_km: Decimal
     duration_minutes: int = Field(gt=0)
-    distance_source: Literal["geoapify", "osrm", "haversine_1.3_fallback"]
+    distance_source: Literal["geoapify", "osrm", "haversine_straight_line"]
 
     @field_validator("route_id", "origin_city_id", "destination_city_id")
     @classmethod
@@ -201,95 +201,6 @@ class RouteRecord(ProvenancedRecord):
         if dec <= Decimal("0"):
             raise ValueError("distance_km must be > 0")
         return dec
-
-
-class TrainRouteRecord(ProvenancedRecord):
-    """Curated inter-city train route estimate."""
-
-    record_id: str
-    origin_city_id: str
-    destination_city_id: str
-    train_name: str
-    train_number_label: str
-    travel_class: str
-    duration_minutes: int = Field(gt=0)
-    estimated_fare_inr: Decimal
-    currency: Literal["INR"] = "INR"
-
-    @field_validator(
-        "record_id",
-        "origin_city_id",
-        "destination_city_id",
-        "train_name",
-        "train_number_label",
-        "travel_class",
-    )
-    @classmethod
-    def check_strings(cls, v: str) -> str:
-        return _validate_non_empty(v, "train field")
-
-    @field_validator("estimated_fare_inr", mode="before")
-    @classmethod
-    def check_fare(cls, v: object) -> Decimal:
-        return _parse_non_negative_decimal(v)
-
-
-class PerKmRateTable(ProvenancedRecord):
-    """Per-km INR transport rate table for bus or cab."""
-
-    record_id: str
-    mode: Literal["bus", "cab"]
-    base_fare_inr: Decimal
-    rate_per_km_inr: Decimal
-    min_fare_inr: Decimal
-    max_passengers_per_vehicle: int = Field(ge=1)
-    average_speed_kmph: int = Field(gt=0)
-    currency: Literal["INR"] = "INR"
-
-    @field_validator("record_id")
-    @classmethod
-    def check_id(cls, v: str) -> str:
-        return _validate_non_empty(v, "record_id")
-
-    @field_validator("base_fare_inr", "rate_per_km_inr", "min_fare_inr", mode="before")
-    @classmethod
-    def check_rates(cls, v: object) -> Decimal:
-        return _parse_non_negative_decimal(v)
-
-
-class FlightRouteExistence(ProvenancedRecord):
-    """Airport-pair connectivity record derived from OpenFlights reference data."""
-
-    record_id: str
-    origin_city_id: str
-    destination_city_id: str
-    origin_iata: str
-    destination_iata: str
-    has_direct_route: bool
-    estimated_base_fare_inr: Decimal
-    currency: Literal["INR"] = "INR"
-
-    @field_validator(
-        "record_id", "origin_city_id", "destination_city_id", "origin_iata", "destination_iata"
-    )
-    @classmethod
-    def check_strings(cls, v: str) -> str:
-        return _validate_non_empty(v, "flight field")
-
-    @field_validator("estimated_base_fare_inr", mode="before")
-    @classmethod
-    def check_fare(cls, v: object) -> Decimal:
-        return _parse_non_negative_decimal(v)
-
-
-class TransportOptionsDataset(BaseModel):
-    """Top-level schema for data/transport_options.json."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    train_routes: list[TrainRouteRecord] = Field(min_length=1)
-    per_km_rates: list[PerKmRateTable] = Field(min_length=2)
-    flight_routes: list[FlightRouteExistence] = Field(min_length=1)
 
 
 class OccupancyAssumptions(BaseModel):
@@ -428,7 +339,6 @@ class TripCatalog:
     hotels: tuple[HotelRecord, ...] = ()
     attractions: tuple[AttractionRecord, ...] = ()
     routes: tuple[RouteRecord, ...] = ()
-    transport_options: TransportOptionsDataset | None = None
     cost_assumptions: CostAssumptionsDataset | None = None
     data_notices: tuple[str, ...] = ()
 

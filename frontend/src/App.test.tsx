@@ -1214,6 +1214,49 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     expect(screen.getAllByText("hours unverified").length).toBeGreaterThanOrEqual(1);
   });
 
+  it("renders straight-line distance fallback label and weather forecast unavailable notice", () => {
+    const queryClient = new QueryClient();
+    const fallbackDetail: TripPlanDetailResponse = {
+      ...MOCK_PLAN_DETAIL,
+      plan: {
+        ...MOCK_PLAN_DETAIL.plan,
+        weather_available: false,
+        data_notices: [],
+        transport: {
+          ...MOCK_PLAN_DETAIL.plan.transport,
+          option: {
+            ...MOCK_PLAN_DETAIL.plan.transport.option,
+            distance_source: "haversine_straight_line",
+            distance_is_approximate: true,
+          },
+        },
+        itinerary: {
+          ...MOCK_PLAN_DETAIL.plan.itinerary,
+          days: MOCK_PLAN_DETAIL.plan.itinerary.days.map((d) => ({
+            ...d,
+            temp_max_c: null,
+            temp_min_c: null,
+            precip_prob: null,
+            weather_condition: "",
+          })),
+        },
+      },
+    };
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TripPlanResult detail={fallbackDetail} />
+      </QueryClientProvider>
+    );
+
+    expect(
+      screen.getByText(/Straight-line distance \(approximate\)/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Weather forecast unavailable — itinerary not weather-adjusted/i)
+    ).toBeInTheDocument();
+  });
+
   it("extracts specific 422 field and reason from FastAPI validation details", () => {
     const apiErr = new ApiClientError("Request validation failed.", 422, "validation_error", "req-v1", [
       { loc: ["body", "preferences"], msg: "Input should be a valid list" },

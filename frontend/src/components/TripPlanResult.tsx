@@ -230,6 +230,15 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
   }
 
   const selectedTransportBadge = resolveTransportBadge(transport.option);
+  const weatherAvailable =
+    plan.weather_available ??
+    itinerary.days.some(
+      (d) =>
+        d.temp_max_c !== null &&
+        d.temp_max_c !== undefined &&
+        d.temp_min_c !== null &&
+        d.temp_min_c !== undefined
+    );
 
   const fallbackNotices = useMemo(() => {
     const items: string[] = [...(plan.data_notices ?? [])];
@@ -242,8 +251,19 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
     ) {
       items.push("Opening hours for some attractions are unverified; confirm gate timings locally.");
     }
+    if (
+      !weatherAvailable &&
+      !items.some((n) => n.toLowerCase().includes("weather forecast unavailable"))
+    ) {
+      items.push("Weather forecast unavailable — itinerary not weather-adjusted.");
+    }
     return items;
-  }, [plan.data_notices, itinerary.days]);
+  }, [plan.data_notices, itinerary.days, weatherAvailable]);
+
+  const visibleWarnings = useMemo(() => {
+    const noticeSet = new Set(fallbackNotices.map((n) => n.trim().toLowerCase()));
+    return plan.warnings.filter((w) => !noticeSet.has(w.trim().toLowerCase()));
+  }, [plan.warnings, fallbackNotices]);
 
   return (
     <section aria-label="Generated Trip Plan" className="space-y-6">
@@ -285,9 +305,9 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
           </div>
         ) : null}
 
-        {plan.warnings.length > 0 ? (
+        {visibleWarnings.length > 0 ? (
           <div className="mt-4 space-y-1 rounded-xl border border-[#EEC41E] bg-[#EEC41E]/10 p-3 text-xs text-[#38424D]">
-            {plan.warnings.map((w, idx) => (
+            {visibleWarnings.map((w, idx) => (
               <p key={idx}>{formatUserWarning(w)}</p>
             ))}
           </div>
@@ -329,6 +349,12 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                 {transport.option.stops === 0
                   ? "Direct"
                   : `${transport.option.stops} ${transport.option.stops === 1 ? "stop" : "stops"}`}
+              </span>
+            ) : null}
+            {transport.option.distance_is_approximate ||
+            transport.option.distance_source === "haversine_straight_line" ? (
+              <span className="rounded-full border border-slate-200 bg-[#F9FAFB] px-2 py-0.5 text-[10px] font-medium text-[#747E88]">
+                Straight-line distance (approximate)
               </span>
             ) : null}
           </div>
@@ -419,9 +445,10 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
                             #{idx + 1} {item.option.mode}
                           </span>
                           <p className="text-[11px] text-[#747E88]">{item.option.label}</p>
-                          {item.option.distance_is_approximate ? (
+                          {item.option.distance_is_approximate ||
+                          item.option.distance_source === "haversine_straight_line" ? (
                             <span className="mt-0.5 inline-block rounded border border-slate-200 bg-[#F9FAFB] px-1.5 py-0.5 text-[10px] font-medium text-[#747E88]">
-                              Approximate road distance
+                              Straight-line distance (approximate)
                             </span>
                           ) : null}
                           <p className="mt-0.5 text-[10px] text-[#747E88]">
@@ -753,7 +780,14 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
 
       <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-traveland-card">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-lg font-bold text-[#38424D]">Day-by-Day Itinerary</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-lg font-bold text-[#38424D]">Day-by-Day Itinerary</h3>
+            {!weatherAvailable ? (
+              <span className="rounded-full border border-slate-200 bg-[#F9FAFB] px-2.5 py-0.5 text-[11px] font-medium text-[#747E88]">
+                Not weather-adjusted
+              </span>
+            ) : null}
+          </div>
           <button
             type="button"
             onClick={() => downloadTripIcs(plan)}

@@ -248,4 +248,5 @@ class FinalTripPlanPayload(BaseModel):
     travel_tips: list[str]
     warnings: list[str]
     data_notices: list[str] = Field(default_factory=list)
+    weather_available: bool = False
     provenance_summary: dict[str, Provenance]
