@@ -13,6 +13,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -67,6 +68,17 @@ def run_smoke_test(base_url: str, *, poll_timeout_seconds: float = 60.0) -> dict
     health_status, health = client.request_json("GET", "/api/v1/health")
     if health_status != 200 or health.get("status") != "ok":
         raise AssertionError(f"Unexpected health response: {health_status} {health}")
+    providers = health.get("providers")
+    if not isinstance(providers, dict) or not {
+        "gemini",
+        "serpapi_flights",
+        "serpapi_hotels",
+        "geoapify",
+        "open_meteo",
+    }.issubset(providers.keys()):
+        raise AssertionError(f"Unexpected providers health payload: {health}")
+    if not isinstance(health.get("remaining_serpapi_quota"), int):
+        raise AssertionError(f"Missing remaining_serpapi_quota in health: {health}")
 
     # 2. Fetch CSRF cookie & create anonymous session
     csrf_status, csrf_data = client.request_json("GET", "/api/v1/csrf")
@@ -83,19 +95,20 @@ def run_smoke_test(base_url: str, *, poll_timeout_seconds: float = 60.0) -> dict
         raise AssertionError(f"Session creation failed: {sess_status} {session_data}")
     csrf_token = str(session_data["csrf_token"])
 
-    # 3. Submit Delhi -> Jaipur planning job in demo/fake mode
+    # 3. Submit Delhi -> Jaipur planning job in fixture/fake mode
+    trip_start = date.today() + timedelta(days=7)
+    trip_end = trip_start + timedelta(days=2)
     plan_payload = {
-        "origin_city": "Delhi",
-        "destination_city": "Jaipur",
-        "start_date": "2026-12-10",
-        "end_date": "2026-12-12",
-        "num_travelers": 2,
-        "total_budget_inr": "25000",
+        "origin": "Delhi",
+        "destination": "Jaipur",
+        "start_date": trip_start.isoformat(),
+        "end_date": trip_end.isoformat(),
+        "passengers": 2,
+        "budget_inr": "25000",
         "stay_tier": "budget",
-        "transport_preference": "any",
-        "pace": "balanced",
+        "preferences": ["forts", "palaces"],
         "continue_anyway": False,
-        "notes": "Phase 8 post-deploy smoke test",
+        "notes": "Post-deploy smoke test",
     }
     create_status, create_data = client.request_json(
         "POST",
@@ -135,8 +148,13 @@ def run_smoke_test(base_url: str, *, poll_timeout_seconds: float = 60.0) -> dict
         raise AssertionError(f"Failed to fetch plan {plan_id}: {detail_status} {detail}")
 
     plan = detail["plan"]
-    if plan["origin_city_name"] != "Delhi" or plan["destination_city_name"] != "Jaipur":
-        raise AssertionError("Unexpected route returned in smoke test plan")
+    origin_name = str(plan.get("origin_city_name", "")).lower()
+    dest_name = str(plan.get("destination_city_name", "")).lower()
+    if "delhi" not in origin_name or "jaipur" not in dest_name:
+        raise AssertionError(
+            "Unexpected route returned in smoke test plan: "
+            f"{plan.get('origin_city_name')} -> {plan.get('destination_city_name')}"
+        )
 
     budget = plan["budget_summary"]
     breakdown = budget["breakdown"]
@@ -173,9 +191,24 @@ def run_smoke_test(base_url: str, *, poll_timeout_seconds: float = 60.0) -> dict
     if str(expected_total) not in plan["narrative"]:
         raise AssertionError("Narrative missing server-computed Decimal budget total")
 
+    line_items = {item["key"]: item for item in breakdown.get("line_items", [])}
+    for unpriced_key in ("food", "local_transit", "entry_fees"):
+        item = line_items.get(unpriced_key)
+        if (
+            not item
+            or item.get("provenance_kind") != "UNAVAILABLE"
+            or item.get("amount") is not None
+        ):
+            raise AssertionError(f"Expected {unpriced_key} to be UNAVAILABLE/None: {item}")
+
+    if not isinstance(plan.get("weather_available"), bool):
+        raise AssertionError("Plan payload missing boolean weather_available flag")
+
     # Assert LIVE | ESTIMATE | DEMO provenance labels
     provenance_values: set[str] = set()
     transport_opt = plan["transport"]["option"]
+    if transport_opt.get("mode") != "flight":
+        raise AssertionError(f"Expected flight-only mode, got: {transport_opt.get('mode')}")
     provenance_values.add(transport_opt["schedule_provenance"])
     provenance_values.add(transport_opt["fare_provenance"])
     provenance_values.add(hotel["provenance"])
