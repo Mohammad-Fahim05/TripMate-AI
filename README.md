@@ -1,146 +1,212 @@
 # TripMate AI
 
-TripMate AI is a streamlined, live-API travel planner built with **FastAPI**, **LangGraph**, **SQLite**, and **React + TypeScript**. It pairs live travel, geo, and weather providers with Gemini and a deterministic `Decimal` INR budget engine so every flight fare, stay rate, attraction, and daily schedule is backed by explicit source provenance and never invents fake prices.
+TripMate AI is a streamlined, provenance-aware travel planner powered by **FastAPI**, **LangGraph** (`SqliteSaver`), **SQLite**, **React**, and **TypeScript**. Every itinerary combines live travel, geo, and weather APIs with **Gemini** reasoning and deterministic Python `Decimal` accounting so every flight quote, stay total, attraction slot, and budget subtotal carries explicit source provenance and never fabricates prices.
+
+---
+
+## Live Deployment
+
+- **Frontend App:** https://tripmate-ai-frontend-mniy.onrender.com
+- **Backend Health Check:** https://tripmate-ai-vfzq.onrender.com/api/v1/health
 
 ---
 
 ## Table of Contents
 
-1. [Core Design Philosophy](#core-design-philosophy)
-2. [Tech Stack & Providers](#tech-stack--providers)
-3. [System Architecture & Orchestration](#system-architecture--orchestration)
-4. [Budget Honesty & Provenance Model](#budget-honesty--provenance-model)
+1. [Architecture & 4-Agent LangGraph Workflow](#architecture--4-agent-langgraph-workflow)
+2. [Truth-First Provenance & Guardrails](#truth-first-provenance--guardrails)
+3. [Tech Stack & Live Providers](#tech-stack--live-providers)
+4. [Runtime Modes (`LLM_PROVIDER` & `DATA_MODE`)](#runtime-modes-llm_provider--data_mode)
 5. [Project Structure](#project-structure)
-6. [Quick Start (Local & Docker)](#quick-start-local--docker)
-7. [Verification, Linting & Tests](#verification-linting--tests)
+6. [Local Setup & Docker](#local-setup--docker)
+7. [Verification & Test Commands](#verification--test-commands)
 
 ---
 
-## Core Design Philosophy
+## Architecture & 4-Agent LangGraph Workflow
 
-- **Real APIs Only — Zero Fabricated Prices:** Flights and hotels come from SerpApi (`google_flights`, `google_hotels`); city geocoding, tourist attractions, and road routing come from Geoapify; daily weather forecasts come from Open-Meteo.
-- **Honest Unpriced Handling:** Costs not published by upstream APIs (Food, Local Transit, Geoapify attraction gate fees) are surfaced explicitly as **`Not Available`** (`UNAVAILABLE`) rather than guessed via formulas.
-- **Deterministic Python Math:** All INR arithmetic uses Python `Decimal` (`ROUND_HALF_UP`), computing a **Verified Subtotal** from quoted Flights + Hotel plus a 10% contingency buffer.
-- **Decoupled Offline/Fixture Mode:** `DATA_MODE=fixture` and `LLM_PROVIDER=fake` run full integration suites with zero outbound HTTP calls or paid API keys, while `DATA_MODE=live` and `LLM_PROVIDER=gemini` activate live providers.
-
----
-
-## Tech Stack & Providers
-
-| Layer | Technology / API | Purpose & Caching / Quota Guard | Key Modules |
-| :--- | :--- | :--- | :--- |
-| **1. Flights & Hotels** | **SerpApi** (`google_flights`, `google_hotels`) | Real INR flight quotes (`airline`, `stops`, `duration_min`, booking link) and hotel quotes (`rating`, nightly/total rate, `tax_status`, link); **6-hour SQLite cache** and **240/250 monthly quota guard** with stale-cache fallback. | [`serpapi.py`](backend/app/providers/serpapi.py) |
-| **2. Geocoding, Places & Routing** | **Geoapify** (`Geocode`, `Places`, `Routing`) | Resolves any origin/destination city worldwide (no 8-city limit), fetches real sanitized tourist attractions (`"hours unverified"` when absent), and computes road distance with Haversine fallback; **7-day SQLite cache**. | [`geoapify.py`](backend/app/providers/geoapify.py) |
-| **3. Daily Weather** | **Open-Meteo** (`/v1/forecast`) | Returns daily `temp_max_c`, `temp_min_c`, `precip_prob`, and `condition` with short timeout (`2.5s`) and silent `{}` fallback. | [`open_meteo.py`](backend/app/providers/open_meteo.py) |
-| **4. Request Parsing & Itinerary Prose** | **Gemini** (`gemini-3.5-flash-lite`) / **`fake` mode** | Parses natural-language trip prompts or structured forms into validated parameters and organizes retrieved attractions + weather into day-by-day plans without inventing venues or fares. | [`gemini.py`](backend/app/providers/gemini.py), [`request_parser.py`](backend/app/services/request_parser.py) |
-| **5. Persistence & Checkpointing** | **SQLite** + **SQLAlchemy 2** + **Alembic** + `SqliteSaver` | Stores anonymous signed sessions, job progress, `agent_events`, `provider_cache_entries` (6h/7d TTL), `monthly_api_quotas`, and LangGraph checkpoints. | [`entities.py`](backend/app/models/entities.py), [`_cache.py`](backend/app/providers/_cache.py) |
-| **6. Orchestration & API** | **FastAPI** + **LangGraph** + **Pydantic v2** | Async `POST /api/v1/plans` (structured form or NL prompt), `GET /api/v1/health` (provider statuses + remaining SerpApi quota), CSRF + session isolation, and deterministic budget math. | [`plans.py`](backend/app/api/plans.py), [`health.py`](backend/app/api/health.py), [`graph.py`](backend/app/agents/graph.py), [`budget_service.py`](backend/app/services/budget_service.py) |
-| **7. Frontend UI** | **React 19**, **TypeScript**, **Tailwind CSS v4**, **TanStack Query**, **Leaflet**, **Recharts** | Free-text any-city planner + NL prompt mode, SerpApi flight & hotel comparison tables, Open-Meteo day cards, Geoapify attractions with opening-hours badges, Leaflet map, `.ics` export, and honest Budget Summary. | [`TripPlannerForm.tsx`](frontend/src/components/TripPlannerForm.tsx), [`TripPlanResult.tsx`](frontend/src/components/TripPlanResult.tsx), [`BudgetBreakdownChart.tsx`](frontend/src/components/BudgetBreakdownChart.tsx) |
-
----
-
-## System Architecture & Orchestration
+Users submit either a structured form (`origin`, `destination`, dates, travelers, INR budget, hotel tier, preferences) or a natural-language prompt to `POST /api/v1/plans`.
 
 ```mermaid
 flowchart TD
-    UI["React SPA · Structured Form / NL Prompt, Results, Map & Budget Card"]
-    UI -->|"POST /api/v1/plans (+ Signed Cookie & X-CSRF-Token)"| API["FastAPI API Layer"]
-    UI -->|"GET /api/v1/health"| HEALTH["Health + Provider Status + SerpApi Quota"]
+    UI["React SPA (Structured Form / NL Prompt, Results, Map & Budget Card)"]
+    UI -->|"POST /api/v1/plans (+ Cookie & X-CSRF-Token)"| API["FastAPI API Layer"]
+    UI -->|"GET /api/v1/health"| HEALTH["Health, Provider Status & SerpApi Quota"]
 
-    API -->|"1. Parse Form or NL Prompt"| GEM_PARSE["GeminiProvider.parse_trip_request"]
-    API -->|"2. Geocode, Attractions, Distance (7d Cache)"| GEO["GeoapifyProvider"]
-    API -->|"3. Flights & Hotels (6h Cache, 240/250 Cap)"| SERP["SerpApiProvider"]
-    API -->|"4. Daily Forecast (2.5s Timeout)"| METEO["OpenMeteoProvider"]
-
-    GEM_PARSE & GEO & SERP & METEO -->|"Preliminary Decimal Budget Check -> Enqueue Job"| GRAPH
+    API --> PARSE["1. Request Parser (Gemini + Pydantic)"]
+    PARSE -->|"Geoapify Geocode/Places/Routing + Open-Meteo + SerpApi Fetch"| GRAPH
 
     subgraph GRAPH["4-Agent LangGraph StateGraph (SqliteSaver)"]
-        START(["START"]) --> T["Transport Agent · picks from SerpApi flights"]
-        START --> H["Hotel Agent · picks from SerpApi hotels"]
-        T & H --> I["Itinerary Agent · schedules Geoapify places + weather"]
-        I -->|"Revisions <= 2"| I
-        I --> F["Final Response Agent · summary, day strategy & stop tips"]
+        START(["START"]) --> T["2a. Transport Agent (SerpApi Flights)"]
+        START --> H["2b. Hotel Agent (SerpApi Hotels)"]
+        T & H --> I["3. Itinerary Agent (Geoapify Places/Routing + Open-Meteo Weather + Gemini)"]
+        I -->|"Self-Correction Revisions <= 2"| I
+        I --> F["4. Response Agent (Pure-Python Decimal Budget Engine + Post-LLM Numeric Verification)"]
         F --> END(["END"])
     end
 
-    GRAPH -->|"Persist FinalTripPlanPayload + AgentEvents"| DB[("SQLite DB")]
+    GRAPH -->|"Persist Plan, AgentEvents & Checkpoint"| DB[("SQLite Persistence")]
 ```
+
+1. **Request Parser (`Gemini + Pydantic`):** Validates structured payloads or extracts origin, destination, dates, passenger count, INR budget, and interests from natural-language prompts via [`request_parser.py`](backend/app/services/request_parser.py) and [`gemini.py`](backend/app/providers/gemini.py).
+2. **Parallel `Transport Agent` (`SerpApi Flights`) & `Hotel Agent` (`SerpApi Hotels`):** Select grounded `record_id` options strictly from retrieved `SerpApi` flight and hotel candidates in [`graph.py`](backend/app/agents/graph.py).
+3. **`Itinerary Agent` (`Geoapify Places/Routing + Open-Meteo Weather + Gemini`):** Schedules non-overlapping daily slots around sanitized `Geoapify` attractions, route distances, and `Open-Meteo` daily weather forecasts, bounded by a 2-revision deterministic verification loop in [`output_verification.py`](backend/app/guardrails/output_verification.py).
+4. **`Response Agent` (`Pure-Python Decimal Budget Engine + Post-LLM Numeric Verification`):** Computes exact `Decimal` totals (`ROUND_HALF_UP`) in [`budget_service.py`](backend/app/services/budget_service.py), scrubs raw LLM digits/URLs/HTML/banned claims, and writes final outputs and audit logs to **`SQLite Persistence`**.
 
 ---
 
-## Budget Honesty & Provenance Model
+## Truth-First Provenance & Guardrails
 
-- **`LIVE_API`:** Retrieved directly from live SerpApi / Geoapify responses during the current request.
-- **`CACHED_API`:** Served from SQLite TTL cache (6 hours for SerpApi; 7 days for Geoapify) or offline fixture mode.
-- **`COMPUTED`:** Deterministically computed with Python `Decimal` (such as Verified Subtotal and 10% Contingency).
-- **`UNAVAILABLE` (`Not Available`):** Unpriced categories not provided by external APIs (**Food & Dining**, **Local Transit**, **Geoapify Entry Fees**) or missing quotes when quota limits apply.
+TripMate AI enforces strict separation between upstream quotes, cached lookups, deterministic calculations, and unavailable costs:
+
+- **`LIVE_API`:** Fresh quote, geocode, place, or route retrieved from an upstream API during the active request.
+- **`CACHED_API`:** Response served from SQLite TTL caches (`provider_cache_entries`) — **6-hour TTL** for SerpApi Flights and SerpApi Hotels, **7-day TTL** for Geoapify Geocoding, Places, and Routing — or offline fixture mode.
+- **`COMPUTED`:** Deterministic Python calculation (e.g., multi-night/multi-room hotel totals, Verified Subtotal, 10% contingency buffer, and great-circle fallback distances).
+- **`UNAVAILABLE` (`Not Available`):** Any category without upstream API pricing—including **Food & Dining**, **Local Transit**, and **Geoapify Entry Fees**—or missing quotes when upstream quotas apply is shown explicitly as **`Not Available`** rather than estimated with formulas.
+- **240/250 Monthly SerpApi Quota Guard:** Every live SerpApi call increments `monthly_api_quotas` (`240` hard stop against the `250`/month free tier) in [`serpapi.py`](backend/app/providers/serpapi.py). Above `240`, live calls halt automatically and fall back to cached quotes or unavailable notices; current usage is reported by `GET /api/v1/health`.
+- **Honest Geoapify Routing Fallback:** When Geoapify Routing is unavailable, distance falls back to pure great-circle coordinates tagged `distance_source="haversine_straight_line"` and labeled **`Straight-line distance (approximate)`**—never presented as driving or road distance.
+- **Explicit Open-Meteo Weather-Unavailable Banner:** When Open-Meteo fails, returns empty data, or trip dates exceed the 16-day forecast window, `weather_available` is set to `false` and the UI surfaces **`"Weather forecast unavailable — itinerary not weather-adjusted."`**.
+- **Security & Quota Guardrails:** Double-submit CSRF protection, `256 KB` max request size, per-session and per-IP sliding-window rate limits, cross-session HTTP `403` ownership isolation, prompt-injection & non-travel screening (`1,500`-char limit), and `MAX_LLM_CALLS_PER_JOB` / `MAX_TOKENS_PER_JOB` / `MAX_DAILY_TOKENS` caps.
+
+---
+
+## Tech Stack & Live Providers
+
+| Layer | Provider / Stack | Purpose & Caching / Limits | Module |
+| :--- | :--- | :--- | :--- |
+| **Flights & Hotels** | **SerpApi** (`google_flights`, `google_hotels`) | Real INR flight & stay quotes, ratings, tax status, booking links; **6h SQLite cache** + **240/250 monthly cap**. | [`serpapi.py`](backend/app/providers/serpapi.py) |
+| **Geo, Places & Routing** | **Geoapify** (`Geocode`, `Places`, `Routing`) | Global city resolution, sanitized tourist attractions (`"hours unverified"` fallback), road routing with `Straight-line distance (approximate)` fallback; **7d SQLite cache**. | [`geoapify.py`](backend/app/providers/geoapify.py) |
+| **Daily Weather** | **Open-Meteo** (`/v1/forecast`) | Daily max/min temperature, precipitation probability, WMO condition (`2.5s` timeout + explicit unavailable notice). | [`open_meteo.py`](backend/app/providers/open_meteo.py) |
+| **LLM Parsing & Prose** | **Gemini** (`gemini-3.5-flash-lite`) | NL/structured request parsing, itinerary selection, and narrative prose strictly constrained to grounded IDs. | [`gemini.py`](backend/app/providers/gemini.py) |
+| **Backend & Storage** | **FastAPI**, **LangGraph**, **SQLAlchemy 2**, **Alembic**, **SQLite** | Async job execution, session isolation, Alembic migrations (`0001`–`0005`), TTL cache, quota tables, and `SqliteSaver`. | [`main.py`](backend/app/main.py) |
+| **Frontend** | **React 19**, **TypeScript**, **Tailwind CSS v4**, **TanStack Query**, **Leaflet**, **Recharts** | Dual-mode form/NL planner, provenance tooltips, map view, `.ics` export, and session history drawer. | [`App.tsx`](frontend/src/App.tsx) |
+
+---
+
+## Runtime Modes (`LLM_PROVIDER` & `DATA_MODE`)
+
+`LLM_PROVIDER` and `DATA_MODE` are cleanly decoupled in [`config.py`](backend/app/core/config.py):
+
+- **`LLM_PROVIDER=fake` + `DATA_MODE=fixture`** *(default for local CI, unit/integration suites, evals, and E2E)*: Zero outbound HTTP calls and zero paid API usage.
+- **`LLM_PROVIDER=gemini` + `DATA_MODE=live`**: Full live execution against Gemini, SerpApi, Geoapify, and Open-Meteo.
+- Hybrid combinations (e.g., `LLM_PROVIDER=fake` + `DATA_MODE=live`) are also supported for isolated provider verification.
 
 ---
 
 ## Project Structure
 
 ```text
-backend/
-  alembic/             Alembic migrations (0001..0005 including provider cache & quota tables)
-  app/
-    agents/            LangGraph StateGraph (graph.py), LLM wrappers
-    api/               FastAPI routers (health, sessions, jobs, plans, destinations)
-    core/              Settings, Decimal utils, middleware, CSRF/session security, provider health
-    db/                SQLAlchemy session factory & LangGraph SqliteSaver checkpointer
-    guardrails/        Prompt injection / token guardrails & output grounding validators
-    models/            SQLAlchemy ORM models
-    providers/         SerpApiProvider, GeoapifyProvider, OpenMeteoProvider, GeminiProvider, _cache.py
-    schemas/           Strict Pydantic v2 request, plan, agent & health models
-    services/          provider_pipeline.py, planning_service.py, budget_service.py, request_parser.py
-frontend/
-  src/
-    components/        TripPlannerForm, TripPlanResult, BudgetBreakdownChart, ProvenanceBadge, TripMap, JobProgressPanel, SessionHistoryDrawer, Navbar, Footer
-    hooks/             TanStack Query hooks (useTripPlanner.ts)
-    services/          Typed API client (api.ts)
-    types/             TypeScript interfaces aligned to Pydantic schemas
-    utils/             Currency formatter, booking links, RFC 5545 calendar export, error formatter
-tests/                 Unit & integration test suites
+.
+├── backend/
+│   ├── alembic/                Alembic migrations (0001..0005: core, token cap, cache & quotas)
+│   ├── app/
+│   │   ├── agents/             LangGraph StateGraph (graph.py), LLM client & transport abstractions
+│   │   ├── api/                FastAPI routers (health, sessions, jobs, plans, destinations)
+│   │   ├── core/               Config, Decimal utils, security middleware, provider health registry
+│   │   ├── db/                 SQLAlchemy session factory & LangGraph SqliteSaver checkpointer
+│   │   ├── guardrails/         Input sanitization, prompt-injection screening & output verification
+│   │   ├── models/             SQLAlchemy ORM entities (sessions, jobs, plans, caches, quotas)
+│   │   ├── providers/          SerpApiProvider, GeoapifyProvider, OpenMeteoProvider, GeminiProvider
+│   │   ├── schemas/            Strict Pydantic v2 request, plan, agent, catalog & health schemas
+│   │   └── services/           provider_pipeline.py, planning_service.py, budget_service.py, request_parser.py
+│   ├── Dockerfile
+│   └── pyproject.toml
+├── frontend/
+│   ├── e2e/                    Playwright E2E spec (vertical_slice.spec.ts)
+│   ├── src/
+│   │   ├── components/         TripPlannerForm, TripPlanResult, BudgetBreakdownChart, ProvenanceBadge, TripMap, SessionHistoryDrawer, JobProgressPanel, Navbar, Footer
+│   │   ├── hooks/              TanStack Query hooks (useTripPlanner.ts)
+│   │   ├── services/           Typed API client (api.ts)
+│   │   ├── types/              TypeScript interfaces aligned to backend schemas
+│   │   └── utils/              Currency formatter, booking links, .ics export, 422 error parser
+│   ├── package.json
+│   └── playwright.config.ts
+├── evals/
+│   └── scenarios.yaml          17 end-to-end grounded & adversarial evaluation scenarios
+├── scripts/                    run_evals.py, run_e2e_backend.py, smoke_test.py, load_test.py, backup_sqlite.*
+├── tests/                      Backend unit & integration test suites (pytest)
+├── docs/
+│   └── interview.md            Architecture & engineering reference guide
+├── docker-compose.yml
+├── docker-compose.prod.yml
+├── Caddyfile
+└── Makefile
 ```
 
 ---
 
-## Quick Start (Local & Docker)
+## Local Setup & Docker
+
+### 1. Environment Variables
+
+Copy `.env.example` to `.env` (never commit `.env` or `*.db` files):
 
 ```bash
-# 1. Backend
+cp .env.example .env
+```
+
+Key settings in [`.env.example`](.env.example):
+
+```env
+# Runtime switches (decoupled)
+DATA_MODE=fixture
+LLM_PROVIDER=fake
+
+# Required for DATA_MODE=live & LLM_PROVIDER=gemini
+GEMINI_API_KEY=
+GEMINI_MODEL=gemini-3.5-flash-lite
+SERPAPI_API_KEY=
+GEOAPIFY_API_KEY=
+
+# Optional overrides
+OPEN_METEO_BASE_URL=https://api.open-meteo.com/v1/forecast
+DB_PATH=./storage/tripmate.db
+```
+
+### 2. Local Backend & Frontend
+
+```bash
+# Backend (from repository root)
 python -m venv .venv
-# Windows: .\.venv\Scripts\Activate.ps1
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
 # Linux/macOS: source .venv/bin/activate
 pip install -e "./backend[dev]"
-cp .env.example .env
 
 cd backend
 alembic upgrade head
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
-# 2. Frontend (second terminal)
+# Frontend (second terminal)
 cd frontend
 npm ci
 npm run dev
 ```
 
-Open **http://localhost:5173** in your browser. To enable live APIs, set `DATA_MODE=live`, `LLM_PROVIDER=gemini`, and populate `SERPAPI_API_KEY`, `GEOAPIFY_API_KEY`, and `GEMINI_API_KEY` in `.env`.
+Open **http://localhost:5173**. For Docker Compose:
+
+```bash
+docker compose up --build
+```
 
 ---
 
-## Verification, Linting & Tests
+## Verification & Test Commands
+
+Run all offline verification gates (zero paid API keys required):
 
 ```bash
-# Backend lint, strict mypy, and pytest
+# Backend lint, strict type check, tests, and 17-scenario eval harness
 ruff check --config backend/pyproject.toml backend tests scripts
-mypy --config-file backend/pyproject.toml backend/app scripts/run_evals.py scripts/load_test.py
+mypy --config-file backend/pyproject.toml backend/app scripts
 pytest -c backend/pyproject.toml -v
+python scripts/run_evals.py --provider fake
 
-# Frontend lint, typecheck, Vitest, knip, and production build
+# Frontend lint, type check, unit tests, dead-code check, build, and Playwright E2E
 cd frontend
 npm run lint
 npm run typecheck
 npm test
 npx knip
 npm run build
+npx playwright test
 ```
