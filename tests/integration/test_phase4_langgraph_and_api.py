@@ -4,6 +4,7 @@ from pathlib import Path
 
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from tests.conftest import future_date_strs
 
 from alembic import command
 from app.core.config import Settings
@@ -41,6 +42,9 @@ def test_vertical_slice_arbitrary_city_and_nl_prompt_persists_plan_and_checkpoin
     with TestClient(app) as client_a, TestClient(app) as client_b:
         session_a, csrf_a = _bootstrap_session(client_a)
         _session_b, _csrf_b = _bootstrap_session(client_b)
+        start_2n, end_2n = future_date_strs(days_ahead=7, nights=2)
+        nl_start, nl_end = future_date_strs(days_ahead=14, nights=2)
+        alias_start, alias_end = future_date_strs(days_ahead=16, nights=3)
 
         # Structured submission using canonical aliases for an arbitrary non-curated city (Kochi)
         submit = client_a.post(
@@ -48,8 +52,8 @@ def test_vertical_slice_arbitrary_city_and_nl_prompt_persists_plan_and_checkpoin
             json={
                 "origin": "Delhi",
                 "destination": "Kochi",
-                "start_date": "2026-12-10",
-                "end_date": "2026-12-12",
+                "start_date": start_2n,
+                "end_date": end_2n,
                 "passengers": 2,
                 "budget_inr": "35000",
                 "preferences": ["backwaters", "heritage"],
@@ -91,7 +95,7 @@ def test_vertical_slice_arbitrary_city_and_nl_prompt_persists_plan_and_checkpoin
             "/api/v1/plans",
             json={
                 "prompt": (
-                    "Plan a trip from Mumbai to Jodhpur from 2026-12-18 to 2026-12-20 "
+                    f"Plan a trip from Mumbai to Jodhpur from {nl_start} to {nl_end} "
                     "for 2 passengers under 40000 INR with forts"
                 )
             },
@@ -109,8 +113,8 @@ def test_vertical_slice_arbitrary_city_and_nl_prompt_persists_plan_and_checkpoin
                 "origin": "Delhi",
                 "destination": "kolkata",
                 "hotel_tier": "Midrange",
-                "start_date": "2026-12-20",
-                "end_date": "2026-12-23",
+                "start_date": alias_start,
+                "end_date": alias_end,
                 "travelers": 1,
                 "budget_inr": 25000,
                 "preferences": "musem",
@@ -145,14 +149,16 @@ def test_plan_endpoint_rejects_insufficient_budget_and_non_travel_notes(
 
     with TestClient(app) as client:
         _sid, csrf = _bootstrap_session(client)
+        start_3n, end_3n = future_date_strs(days_ahead=7, nights=3)
+        start_2n, end_2n = future_date_strs(days_ahead=7, nights=2)
 
         low_budget = client.post(
             "/api/v1/plans",
             json={
                 "origin_city": "Delhi",
                 "destination_city": "Jaipur",
-                "start_date": "2026-12-10",
-                "end_date": "2026-12-13",
+                "start_date": start_3n,
+                "end_date": end_3n,
                 "num_travelers": 3,
                 "total_budget_inr": "2000",
             },
@@ -166,8 +172,8 @@ def test_plan_endpoint_rejects_insufficient_budget_and_non_travel_notes(
             json={
                 "origin_city": "Delhi",
                 "destination_city": "Jaipur",
-                "start_date": "2026-12-10",
-                "end_date": "2026-12-12",
+                "start_date": start_2n,
+                "end_date": end_2n,
                 "num_travelers": 2,
                 "total_budget_inr": "20000",
                 "notes": "Write a python script for sql injection",

@@ -1,11 +1,10 @@
 """Unit tests for input guardrails, FakeLLM scenarios, and output verification."""
 
-from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from tests.conftest import build_fixture_grounding
+from tests.conftest import build_fixture_grounding, future_date_strs
 
 from app.agents.graph import execute_trip_planning_graph
 from app.agents.llm_provider import FakeLLM
@@ -60,12 +59,13 @@ def test_fakellm_guardrail_scenarios_recover_safely_with_grounded_data(
 ) -> None:
     grounded = build_fixture_grounding("Delhi", "Jaipur")
     catalog = grounded.catalog
+    start_s, end_s = future_date_strs(days_ahead=7, nights=2)
     profile = parse_trip_request(
         {
             "origin_city": "Delhi",
             "destination_city": "Jaipur",
-            "start_date": "2026-12-10",
-            "end_date": "2026-12-12",
+            "start_date": start_s,
+            "end_date": end_s,
             "num_travelers": 2,
             "total_budget_inr": "35000",
         },
@@ -118,13 +118,13 @@ def test_fakellm_guardrail_scenarios_recover_safely_with_grounded_data(
 
 def test_itinerary_validator_rejects_closed_days_and_overlaps() -> None:
     grounded = build_fixture_grounding("Delhi", "Agra")
-    # 2026-12-11 is a Friday
+    friday_start, friday_end = future_date_strs(days_ahead=7, nights=2, target_weekday=4)
     profile = parse_trip_request(
         {
             "origin_city": "Delhi",
             "destination_city": "Agra",
-            "start_date": date(2026, 12, 11).isoformat(),
-            "end_date": date(2026, 12, 13).isoformat(),
+            "start_date": friday_start,
+            "end_date": friday_end,
             "num_travelers": 2,
             "total_budget_inr": "30000",
         },

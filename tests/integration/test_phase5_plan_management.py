@@ -5,7 +5,7 @@ from pathlib import Path
 
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from tests.conftest import build_fixture_grounding
+from tests.conftest import build_fixture_grounding, future_date_strs
 
 from alembic import command
 from app.core.config import Settings
@@ -38,16 +38,19 @@ def _create_plan(
     csrf_token: str,
     *,
     destination: str = "Jaipur",
-    start_date: str = "2026-12-10",
-    end_date: str = "2026-12-12",
+    start_date: str | None = None,
+    end_date: str | None = None,
 ) -> tuple[str, str]:
+    default_start, default_end = future_date_strs(days_ahead=7, nights=2)
+    resolved_start = start_date or default_start
+    resolved_end = end_date or default_end
     submit = client.post(
         "/api/v1/plans",
         json={
             "origin_city": "Delhi",
             "destination_city": destination,
-            "start_date": start_date,
-            "end_date": end_date,
+            "start_date": resolved_start,
+            "end_date": resolved_end,
             "num_travelers": 2,
             "total_budget_inr": "25000",
             "stay_tier": "budget",

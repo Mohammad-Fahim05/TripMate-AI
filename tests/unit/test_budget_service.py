@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 
-from tests.conftest import build_fixture_grounding
+from tests.conftest import build_fixture_grounding, future_date_strs
 
 from app.services.budget_service import evaluate_budget
 from app.services.request_parser import parse_trip_request
@@ -10,12 +10,13 @@ from app.services.request_parser import parse_trip_request
 
 def test_low_budget_2000_inr_3_people_3_days_triggers_warning_and_continue_flag() -> None:
     grounded = build_fixture_grounding("Delhi", "Jaipur", num_travelers=3)
+    start_s, end_s = future_date_strs(days_ahead=7, nights=3)
     profile = parse_trip_request(
         {
             "origin_city": "Delhi",
             "destination_city": "Jaipur",
-            "start_date": "2026-12-10",
-            "end_date": "2026-12-13",
+            "start_date": start_s,
+            "end_date": end_s,
             "num_travelers": 3,
             "total_budget_inr": "2000",
             "stay_tier": "budget",
@@ -45,12 +46,13 @@ def test_low_budget_2000_inr_3_people_3_days_triggers_warning_and_continue_flag(
 
 def test_low_budget_with_continue_anyway_allows_proceeding_with_warning() -> None:
     grounded = build_fixture_grounding("Delhi", "Jaipur", num_travelers=3)
+    start_s, end_s = future_date_strs(days_ahead=7, nights=3)
     profile = parse_trip_request(
         {
             "origin_city": "Delhi",
             "destination_city": "Jaipur",
-            "start_date": "2026-12-10",
-            "end_date": "2026-12-13",
+            "start_date": start_s,
+            "end_date": end_s,
             "num_travelers": 3,
             "total_budget_inr": "2000",
             "continue_anyway": True,
@@ -73,12 +75,13 @@ def test_low_budget_with_continue_anyway_allows_proceeding_with_warning() -> Non
 
 def test_feasible_budget_computes_exact_verified_subtotal_and_marks_unpriced_items() -> None:
     grounded = build_fixture_grounding("Delhi", "Kochi", num_travelers=2)
+    start_s, end_s = future_date_strs(days_ahead=7, nights=3)
     profile = parse_trip_request(
         {
             "origin_city": "Delhi",
             "destination_city": "Kochi",
-            "start_date": "2026-12-10",
-            "end_date": "2026-12-13",
+            "start_date": start_s,
+            "end_date": end_s,
             "num_travelers": 2,
             "total_budget_inr": "50000",
             "stay_tier": "budget",
