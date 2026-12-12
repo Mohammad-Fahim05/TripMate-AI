@@ -11,7 +11,7 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from tests.conftest import build_fixture_grounding
+from tests.conftest import build_fixture_grounding, future_date_strs, future_trip_dates
 
 from alembic import command
 from app.agents.llm_provider import FakeLLM
@@ -46,8 +46,7 @@ def test_arbitrary_cities_1_to_7_days_zero_duplicate_attractions() -> None:
         ]
 
         for num_days in range(1, 8):
-            start_d = date(2026, 12, 10)
-            end_d = start_d + timedelta(days=num_days)
+            start_d, end_d = future_trip_dates(days_ahead=7, nights=num_days)
             profile = parse_trip_request(
                 {
                     "origin_city": origin_name,
@@ -101,12 +100,13 @@ def test_closed_day_attraction_rejected_deterministically() -> None:
     dest = catalog.cities[1]
     att = catalog.attractions[0].model_copy(update={"closed_days": ["Thursday"]})
     other = catalog.attractions[1]
+    thu_start, thu_end = future_date_strs(days_ahead=7, nights=1, target_weekday=3)
     profile = parse_trip_request(
         {
             "origin_city": "Delhi",
             "destination_city": dest.name,
-            "start_date": "2026-12-10",  # Thursday
-            "end_date": "2026-12-11",
+            "start_date": thu_start,
+            "end_date": thu_end,
             "num_travelers": 2,
             "total_budget_inr": "30000",
         },
@@ -150,13 +150,14 @@ def test_date_traveler_boundaries_422_and_exact_room_rounding(tmp_path: Path) ->
     grounded = build_fixture_grounding("Delhi", "Jaipur")
     catalog = grounded.catalog
     expected_rooms = {1: 1, 2: 1, 3: 2, 4: 2}
+    start_2n, end_2n = future_date_strs(days_ahead=7, nights=2)
     for travelers, exp_rooms in expected_rooms.items():
         profile = parse_trip_request(
             {
                 "origin_city": "Delhi",
                 "destination_city": "Jaipur",
-                "start_date": "2026-12-10",
-                "end_date": "2026-12-12",
+                "start_date": start_2n,
+                "end_date": end_2n,
                 "num_travelers": travelers,
                 "total_budget_inr": "50000",
             },
@@ -192,6 +193,7 @@ def test_date_traveler_boundaries_422_and_exact_room_rounding(tmp_path: Path) ->
         sess_csrf = str(s_res.json()["csrf_token"])
 
         yesterday = (date.today() - timedelta(days=1)).isoformat()
+        fut_start, fut_end = future_date_strs(days_ahead=7, nights=2)
         invalid_payloads: list[dict[str, object]] = [
             {
                 "origin_city": "Delhi",
@@ -204,32 +206,32 @@ def test_date_traveler_boundaries_422_and_exact_room_rounding(tmp_path: Path) ->
             {
                 "origin_city": "Delhi",
                 "destination_city": "Jaipur",
-                "start_date": "2026-12-15",
-                "end_date": "2026-12-10",
+                "start_date": fut_end,
+                "end_date": fut_start,
                 "num_travelers": 2,
                 "total_budget_inr": "20000",
             },
             {
                 "origin_city": "Delhi",
                 "destination_city": "Jaipur",
-                "start_date": "2026-12-10",
-                "end_date": "2026-12-10",
+                "start_date": fut_start,
+                "end_date": fut_start,
                 "num_travelers": 2,
                 "total_budget_inr": "20000",
             },
             {
                 "origin_city": "Delhi",
                 "destination_city": "Jaipur",
-                "start_date": "2026-12-10",
-                "end_date": "2026-12-12",
+                "start_date": fut_start,
+                "end_date": fut_end,
                 "num_travelers": 0,
                 "total_budget_inr": "20000",
             },
             {
                 "origin_city": "Delhi",
                 "destination_city": "Jaipur",
-                "start_date": "2026-12-10",
-                "end_date": "2026-12-12",
+                "start_date": fut_start,
+                "end_date": fut_end,
                 "num_travelers": 21,
                 "total_budget_inr": "200000",
             },
@@ -272,8 +274,7 @@ def test_property_decimal_budget_reconciles_to_exact_paisa(
     fees: list[Decimal],
 ) -> None:
     grounded = build_fixture_grounding("Delhi", dest_name)
-    start_d = date(2026, 12, 10)
-    end_d = start_d + timedelta(days=nights)
+    start_d, end_d = future_trip_dates(days_ahead=7, nights=nights)
 
     profile = parse_trip_request(
         {

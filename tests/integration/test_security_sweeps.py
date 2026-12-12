@@ -6,6 +6,7 @@ from pathlib import Path
 
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from tests.conftest import future_date_strs
 
 from alembic import command
 from app.core.config import Settings
@@ -56,13 +57,14 @@ def test_every_mutating_route_rejects_missing_csrf_with_403(tmp_path: Path) -> N
 
     with TestClient(app) as client:
         csrf = _bootstrap(client)
+        start_s, end_s = future_date_strs(days_ahead=7, nights=2)
         plan_res = client.post(
             "/api/v1/plans",
             json={
                 "origin_city": "Delhi",
                 "destination_city": "Jaipur",
-                "start_date": "2026-12-10",
-                "end_date": "2026-12-12",
+                "start_date": start_s,
+                "end_date": end_s,
                 "num_travelers": 2,
                 "total_budget_inr": "25000",
             },
@@ -98,14 +100,15 @@ def test_cross_session_ownership_isolation_across_all_plan_endpoints(tmp_path: P
     with TestClient(app) as owner, TestClient(app) as intruder:
         csrf_a = _bootstrap(owner)
         csrf_b = _bootstrap(intruder)
+        start_s, end_s = future_date_strs(days_ahead=7, nights=2)
 
         res = owner.post(
             "/api/v1/plans",
             json={
                 "origin_city": "Delhi",
                 "destination_city": "Jaipur",
-                "start_date": "2026-12-10",
-                "end_date": "2026-12-12",
+                "start_date": start_s,
+                "end_date": end_s,
                 "num_travelers": 2,
                 "total_budget_inr": "25000",
             },

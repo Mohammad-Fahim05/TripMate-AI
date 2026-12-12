@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from tests.conftest import future_date_strs
 
 from alembic import command
 from app.core.config import Settings
@@ -58,13 +59,14 @@ def test_delete_current_session_enforces_csrf_cascades_all_tables_and_clears_coo
 
     with TestClient(app) as client:
         session_id, csrf = _bootstrap_session(client)
+        start_s, end_s = future_date_strs(days_ahead=7, nights=2)
         plan_res = client.post(
             "/api/v1/plans",
             json={
                 "origin_city": "Delhi",
                 "destination_city": "Jaipur",
-                "start_date": "2026-12-10",
-                "end_date": "2026-12-12",
+                "start_date": start_s,
+                "end_date": end_s,
                 "num_travelers": 2,
                 "total_budget_inr": "25000",
                 "notes": "Heritage tour",
@@ -179,13 +181,14 @@ def test_ip_rate_limiting_blocks_cookie_minting_bypass_and_nginx_forwards_header
         # IP 1 uses 3 creation calls across completely distinct cookie sessions
         _sid1, csrf1 = _bootstrap_session(c1, headers=ip_one)
         _sid2, _csrf2 = _bootstrap_session(c2, headers=ip_one)
+        start_s, end_s = future_date_strs(days_ahead=7, nights=2)
         p_res = c1.post(
             "/api/v1/plans",
             json={
                 "origin_city": "Delhi",
                 "destination_city": "Jaipur",
-                "start_date": "2026-12-10",
-                "end_date": "2026-12-12",
+                "start_date": start_s,
+                "end_date": end_s,
                 "num_travelers": 2,
                 "total_budget_inr": "25000",
             },
@@ -236,13 +239,15 @@ def test_global_daily_token_cap_persists_in_sqlite_and_fails_over_with_warning(
 
     with TestClient(app) as client:
         _sid, csrf = _bootstrap_session(client)
+        start_s1, end_s1 = future_date_strs(days_ahead=7, nights=2)
+        start_s2, end_s2 = future_date_strs(days_ahead=9, nights=2)
         r1 = client.post(
             "/api/v1/plans",
             json={
                 "origin_city": "Delhi",
                 "destination_city": "Jaipur",
-                "start_date": "2026-12-10",
-                "end_date": "2026-12-12",
+                "start_date": start_s1,
+                "end_date": end_s1,
                 "num_travelers": 2,
                 "total_budget_inr": "25000",
             },
@@ -262,8 +267,8 @@ def test_global_daily_token_cap_persists_in_sqlite_and_fails_over_with_warning(
             json={
                 "origin_city": "Delhi",
                 "destination_city": "Agra",
-                "start_date": "2026-12-12",
-                "end_date": "2026-12-14",
+                "start_date": start_s2,
+                "end_date": end_s2,
                 "num_travelers": 2,
                 "total_budget_inr": "25000",
             },

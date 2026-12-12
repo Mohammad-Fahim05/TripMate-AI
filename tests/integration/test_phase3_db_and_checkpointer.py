@@ -7,6 +7,7 @@ from typing import TypedDict
 from alembic.config import Config
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy import inspect, text
+from tests.conftest import future_date_strs
 
 from alembic import command
 from app.db.checkpointer import CheckpointerManager
@@ -83,8 +84,8 @@ def test_alembic_migration_creates_phase3_tables_and_enables_wal(tmp_path: Path)
                     job_id=None,
                     origin_city_id="delhi",
                     destination_city_id="jaipur",
-                    start_date="2026-12-10",
-                    end_date="2026-12-12",
+                    start_date=future_date_strs()[0],
+                    end_date=future_date_strs()[1],
                     num_travelers=2,
                     itinerary_json="{}",
                     budget_summary_json='{"currency":"INR"}',

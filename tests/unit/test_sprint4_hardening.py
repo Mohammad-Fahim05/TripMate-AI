@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 import pytest
 from scripts.run_evals import run_all_scenarios
-from tests.conftest import build_fixture_grounding
+from tests.conftest import build_fixture_grounding, future_date_strs
 
 from app.agents.graph import execute_trip_planning_graph
 from app.agents.llm_provider import (
@@ -65,12 +65,13 @@ def test_token_budget_exceeded_fails_over_deterministically_without_crash(
     assert second_viol == ["token_budget_exceeded:attempt_1"]
 
     grounded = build_fixture_grounding("Delhi", "Jaipur")
+    start_s, end_s = future_date_strs(days_ahead=7, nights=2)
     parsed = parse_trip_request(
         {
             "origin_city": "Delhi",
             "destination_city": "Jaipur",
-            "start_date": "2026-12-10",
-            "end_date": "2026-12-12",
+            "start_date": start_s,
+            "end_date": end_s,
             "num_travelers": 2,
             "total_budget_inr": "35000",
         },
