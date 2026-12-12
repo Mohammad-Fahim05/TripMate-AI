@@ -9,7 +9,7 @@ TripMate AI is a streamlined, provenance-aware travel planner powered by **FastA
 - **Frontend App:** https://tripmate-ai-frontend-mniy.onrender.com
 - **Backend Health Check:** https://tripmate-ai-vfzq.onrender.com/api/v1/health
 
----
+--
 
 ## Table of Contents
 
