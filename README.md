@@ -9,6 +9,13 @@ TripMate AI is a streamlined, provenance-aware travel planner powered by **FastA
 - **Frontend App:** https://tripmate-ai-frontend-mniy.onrender.com
 - **Backend Health Check:** https://tripmate-ai-vfzq.onrender.com/api/v1/health
 
+## Demo Video & Project Report
+
+- **Demo video (2:38, with voiceover):** [docs/TripMate-AI-Demo.mp4](docs/TripMate-AI-Demo.mp4) · [Watch on Google Drive](https://drive.google.com/file/d/1ounIpO2qZTocJbM69TVUhyJtPLURgXik/view?usp=drivesdk)
+- **Project report (PDF, 21 pages):** [docs/TripMate-AI-Project-Report.pdf](docs/TripMate-AI-Project-Report.pdf) · [Open on Google Drive](https://drive.google.com/file/d/1T8qqObV49kS730rE_DM3yfmcNkw4tVDS/view?usp=drivesdk)
+
+> The demo was recorded with the app running locally in offline demo mode (`DATA_MODE=fixture`, `LLM_PROVIDER=fake`), so the flights, hotels and places shown are sample data.
+
 --
 
 ## Table of Contents
