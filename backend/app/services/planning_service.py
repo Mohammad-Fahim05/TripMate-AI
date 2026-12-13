@@ -5,6 +5,7 @@ import logging
 import threading
 import time
 import uuid
+from collections.abc import Sequence
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
@@ -411,11 +412,14 @@ def build_plan_detail_response(
     )
 
 
-def list_session_plans(db: Session, session_id: str) -> list[TripPlanSummaryItem]:
-    """Return all saved trip plans for a session ordered newest first."""
+def list_session_plans(db: Session, session_id: str | Sequence[str]) -> list[TripPlanSummaryItem]:
+    """Return all saved trip plans for one or more sessions ordered newest first."""
+    session_ids = [session_id] if isinstance(session_id, str) else list(session_id)
+    if not session_ids:
+        return []
     rows = (
         db.query(TripPlanModel)
-        .filter(TripPlanModel.session_id == session_id)
+        .filter(TripPlanModel.session_id.in_(session_ids))
         .order_by(TripPlanModel.created_at.desc())
         .all()
     )

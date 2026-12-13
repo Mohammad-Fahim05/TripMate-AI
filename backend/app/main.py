@@ -12,6 +12,7 @@ from app.api.destinations import router as destinations_router
 from app.api.health import router as health_router
 from app.api.jobs import router as jobs_router
 from app.api.plans import router as plans_router
+from app.api.routes.auth import router as auth_router
 from app.api.sessions import router as sessions_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
@@ -107,6 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     application.include_router(health_router)
+    application.include_router(auth_router)
     application.include_router(sessions_router)
     application.include_router(jobs_router)
     application.include_router(destinations_router)

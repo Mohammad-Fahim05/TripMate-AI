@@ -16,7 +16,12 @@ from app.schemas.session import (
     PlanningJobResponse,
     PlanningJobUpdateRequest,
 )
-from app.services.session_service import get_current_session, get_owned_job
+from app.services.session_service import (
+    ActorScope,
+    get_actor_scope,
+    get_current_session,
+    get_owned_job,
+)
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
 
@@ -114,10 +119,10 @@ def create_planning_job(
 def read_planning_job(
     job_id: str,
     db: Session = Depends(get_db),  # noqa: B008
-    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+    scope: ActorScope = Depends(get_actor_scope),  # noqa: B008
 ) -> PlanningJobResponse:
-    """Fetch a planning job belonging to the current session."""
-    job = get_owned_job(db, job_id, current_session.id)
+    """Fetch a planning job belonging to the current session or logged-in user."""
+    job = get_owned_job(db, job_id, scope.session_id, user_id=scope.user_id)
     return _to_response(job, db)
 
 
@@ -126,10 +131,10 @@ def update_planning_job(
     job_id: str,
     payload: PlanningJobUpdateRequest,
     db: Session = Depends(get_db),  # noqa: B008
-    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+    scope: ActorScope = Depends(get_actor_scope),  # noqa: B008
 ) -> PlanningJobResponse:
-    """Update a planning job belonging to the current session."""
-    job = get_owned_job(db, job_id, current_session.id)
+    """Update a planning job belonging to the current session or logged-in user."""
+    job = get_owned_job(db, job_id, scope.session_id, user_id=scope.user_id)
     now = utc_now()
     if payload.status is not None:
         job.status = payload.status

@@ -2,12 +2,15 @@ import type { ApiErrorPayload } from "../types/health";
 import type {
   AttractionSummary,
   DayActivityEditItem,
+  LoginPayload,
   PlanningJobResponse,
   SessionInfoResponse,
+  SignupPayload,
   TripPlanCreateRequest,
   TripPlanCreateResponse,
   TripPlanDetailResponse,
   TripPlanSummaryItem,
+  UserPublic,
 } from "../types/trip";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
@@ -375,5 +378,92 @@ export async function deleteCurrentSession(): Promise<void> {
   });
   if (!response.ok && response.status !== 204) {
     return parseErrorResponse(response, "Failed to delete session data.");
+  }
+}
+
+async function ensureCsrfToken(): Promise<string> {
+  const csrfRes = await fetch(`${API_BASE_URL}/api/v1/csrf`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    credentials: "include",
+  });
+  if (!csrfRes.ok) {
+    return parseErrorResponse(csrfRes, "Failed to obtain CSRF token.");
+  }
+  const data = (await csrfRes.json()) as { csrf_token: string };
+  return data.csrf_token;
+}
+
+export async function fetchCurrentUser(): Promise<UserPublic | null> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      credentials: "include",
+    });
+    if (!response.ok) {
+      return null;
+    }
+    const raw = (await response.json()) as Partial<UserPublic> & { user?: null };
+    if ("user" in raw && raw.user === null) {
+      return null;
+    }
+    if (typeof raw.id === "string" && typeof raw.email === "string" && typeof raw.full_name === "string") {
+      return raw as UserPublic;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function signupUser(payload: SignupPayload): Promise<UserPublic> {
+  const csrfToken = await ensureCsrfToken();
+  const response = await fetch(`${API_BASE_URL}/api/v1/auth/signup`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "X-CSRF-Token": csrfToken,
+    },
+    credentials: "include",
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    return parseErrorResponse(response, "Failed to create account.");
+  }
+  return (await response.json()) as UserPublic;
+}
+
+export async function loginUser(payload: LoginPayload): Promise<UserPublic> {
+  const csrfToken = await ensureCsrfToken();
+  const response = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "X-CSRF-Token": csrfToken,
+    },
+    credentials: "include",
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    return parseErrorResponse(response, "Failed to log in.");
+  }
+  return (await response.json()) as UserPublic;
+}
+
+export async function logoutUser(): Promise<void> {
+  const csrfToken = await ensureCsrfToken();
+  const response = await fetch(`${API_BASE_URL}/api/v1/auth/logout`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "X-CSRF-Token": csrfToken,
+    },
+    credentials: "include",
+  });
+  if (!response.ok && response.status !== 204) {
+    return parseErrorResponse(response, "Failed to log out.");
   }
 }

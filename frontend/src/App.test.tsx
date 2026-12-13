@@ -1270,4 +1270,118 @@ describe("TripMate AI Phase 6 TraveLand Frontend", () => {
     );
     expect(banner.retryable).toBe(false);
   });
+
+  it("supports Sign Up, Log In, displaying user badge, and Log Out", async () => {
+    let signedInUser: {
+      id: string;
+      email: string;
+      full_name: string;
+      created_at: string;
+    } | null = null;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? "GET";
+
+      if (url.endsWith("/api/v1/auth/me")) {
+        return Promise.resolve(
+          new Response(JSON.stringify(signedInUser ?? { user: null }), { status: 200 })
+        );
+      }
+      if (url.endsWith("/api/v1/csrf")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ csrf_token: "csrf-auth-1" }), { status: 200 })
+        );
+      }
+      if (url.endsWith("/api/v1/auth/signup") && method === "POST") {
+        const rawBody = typeof init?.body === "string" ? init.body : "{}";
+        const parsed = JSON.parse(rawBody) as {
+          full_name: string;
+          email: string;
+        };
+        signedInUser = {
+          id: "usr-1",
+          email: parsed.email,
+          full_name: parsed.full_name,
+          created_at: "2026-12-13T10:00:00Z",
+        };
+        return Promise.resolve(new Response(JSON.stringify(signedInUser), { status: 201 }));
+      }
+      if (url.endsWith("/api/v1/auth/login") && method === "POST") {
+        const rawBody = typeof init?.body === "string" ? init.body : "{}";
+        const parsed = JSON.parse(rawBody) as { email: string };
+        signedInUser = {
+          id: "usr-1",
+          email: parsed.email,
+          full_name: "Aarav Sharma",
+          created_at: "2026-12-13T10:00:00Z",
+        };
+        return Promise.resolve(new Response(JSON.stringify(signedInUser), { status: 200 }));
+      }
+      if (url.endsWith("/api/v1/auth/logout") && method === "POST") {
+        signedInUser = null;
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      if (url.endsWith("/api/v1/plans")) {
+        return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+      }
+      return Promise.resolve(new Response(JSON.stringify(MOCK_HEALTH), { status: 200 }));
+    });
+
+    render(<App />);
+
+    // Signed out navbar shows Log In and Sign Up buttons
+    const signUpNavBtn = await screen.findByRole("button", { name: "Sign Up" });
+    expect(screen.getByRole("button", { name: "Log In" })).toBeInTheDocument();
+
+    // Open Sign Up view -> validate mismatched passwords inline -> submit valid signup
+    fireEvent.click(signUpNavBtn);
+    expect(screen.getByRole("heading", { name: "Create Your Account" })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Full Name"), {
+      target: { value: "Aarav Sharma" },
+    });
+    fireEvent.change(screen.getByLabelText("Email Address"), {
+      target: { value: "aarav@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "SecretPass!1" },
+    });
+    fireEvent.change(screen.getByLabelText("Confirm Password"), {
+      target: { value: "DifferentPass!1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create Account" }));
+    expect(screen.getByText(/Passwords do not match/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Confirm Password"), {
+      target: { value: "SecretPass!1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create Account" }));
+
+    // Signed in navbar shows user badge and Log Out
+    await screen.findByLabelText("Signed in as Aarav Sharma");
+    const logOutBtn = screen.getByRole("button", { name: "Log Out" });
+    expect(logOutBtn).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign Up" })).not.toBeInTheDocument();
+
+    // Log out restores Log In & Sign Up buttons
+    fireEvent.click(logOutBtn);
+    await screen.findByRole("button", { name: "Log In" });
+    expect(screen.getByRole("button", { name: "Sign Up" })).toBeInTheDocument();
+
+    // Open Log In view and sign back in
+    fireEvent.click(screen.getByRole("button", { name: "Log In" }));
+    expect(screen.getByRole("heading", { name: "Welcome Back" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Email Address"), {
+      target: { value: "aarav@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "SecretPass!1" },
+    });
+    const submitBtns = screen.getAllByRole("button", { name: "Log In" });
+    fireEvent.click(submitBtns[submitBtns.length - 1]);
+
+    await screen.findByLabelText("Signed in as Aarav Sharma");
+  });
 });

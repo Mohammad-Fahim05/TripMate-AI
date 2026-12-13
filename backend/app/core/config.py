@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     db_path: str = "./storage/tripmate.db"
 
     session_cookie_name: str = "tripmate_session"
+    auth_cookie_name: str = "tripmate_auth"
+    auth_token_ttl_days: int = 7
     csrf_cookie_name: str = "tripmate_csrf"
     csrf_header_name: str = "X-CSRF-Token"
     session_ttl_hours: int = 24

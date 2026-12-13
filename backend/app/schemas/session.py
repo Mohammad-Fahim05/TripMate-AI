@@ -24,6 +24,17 @@ class SessionInfoResponse(BaseModel):
     created_at: datetime
 
 
+class SessionSummaryItem(BaseModel):
+    """Accessible session summary item returned by GET /api/v1/sessions."""
+
+    session_id: str
+    user_id: str | None = None
+    is_current: bool = False
+    created_at: datetime
+    last_seen_at: datetime
+    expires_at: datetime
+
+
 class PlanningJobCreateRequest(BaseModel):
     """Payload to register a planning job under the current session."""
 

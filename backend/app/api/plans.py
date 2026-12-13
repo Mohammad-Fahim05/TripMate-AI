@@ -43,7 +43,12 @@ from app.services.provider_pipeline import (
     resolve_trip_grounding,
 )
 from app.services.request_parser import RequestParseError, parse_trip_request
-from app.services.session_service import get_current_session, get_owned_plan
+from app.services.session_service import (
+    ActorScope,
+    get_actor_scope,
+    get_or_create_plan_session,
+    get_owned_plan,
+)
 
 router = APIRouter(prefix="/api/v1/plans", tags=["plans"])
 
@@ -80,10 +85,10 @@ def _resolve_catalog(
 )
 def list_plans(
     db: Session = Depends(get_db),  # noqa: B008
-    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+    scope: ActorScope = Depends(get_actor_scope),  # noqa: B008
 ) -> list[TripPlanSummaryItem]:
-    """Return all saved trip plans owned by the active anonymous session."""
-    return list_session_plans(db, current_session.id)
+    """Return all saved trip plans owned by the active user or anonymous session."""
+    return list_session_plans(db, scope.accessible_session_ids)
 
 
 @router.post(
@@ -97,7 +102,7 @@ def create_trip_plan(
     request: Request,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),  # noqa: B008
-    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+    current_session: SessionModel = Depends(get_or_create_plan_session),  # noqa: B008
     settings: Settings = Depends(get_settings),  # noqa: B008
 ) -> TripPlanCreateResponse:
     """Validate input, resolve SerpApi/Geoapify/Open-Meteo data, and enqueue job."""
@@ -284,10 +289,10 @@ def read_trip_plan(
     plan_id: str,
     request: Request,
     db: Session = Depends(get_db),  # noqa: B008
-    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+    scope: ActorScope = Depends(get_actor_scope),  # noqa: B008
 ) -> TripPlanDetailResponse:
-    """Return a persisted TripPlanModel enforcing strict cross-session ownership."""
-    plan_row = get_owned_plan(db, plan_id, current_session.id)
+    """Return a persisted TripPlanModel enforcing strict session/user ownership."""
+    plan_row = get_owned_plan(db, plan_id, scope.session_id, user_id=scope.user_id)
     catalog = _resolve_catalog(request, plan_row.origin_city_id, plan_row.destination_city_id)
     return build_plan_detail_response(db, plan_row, catalog=catalog)
 
@@ -301,10 +306,10 @@ def read_budget_options(
     plan_id: str,
     request: Request,
     db: Session = Depends(get_db),  # noqa: B008
-    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+    scope: ActorScope = Depends(get_actor_scope),  # noqa: B008
 ) -> BudgetOptionsResponse:
     """Return deterministic transport, hotel-tier, and trip-length levers."""
-    plan_row = get_owned_plan(db, plan_id, current_session.id)
+    plan_row = get_owned_plan(db, plan_id, scope.session_id, user_id=scope.user_id)
     catalog = _resolve_catalog(request, plan_row.origin_city_id, plan_row.destination_city_id)
     return get_plan_budget_options(plan_row=plan_row, catalog=catalog)
 
@@ -319,10 +324,10 @@ def post_apply_budget_lever(
     payload: ApplyBudgetLeverRequest,
     request: Request,
     db: Session = Depends(get_db),  # noqa: B008
-    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+    scope: ActorScope = Depends(get_actor_scope),  # noqa: B008
 ) -> TripPlanDetailResponse:
     """Apply selected savings lever without calling any LLM and persist Decimal budget."""
-    plan_row = get_owned_plan(db, plan_id, current_session.id)
+    plan_row = get_owned_plan(db, plan_id, scope.session_id, user_id=scope.user_id)
     catalog = _resolve_catalog(request, plan_row.origin_city_id, plan_row.destination_city_id)
     return apply_plan_budget_lever(
         db=db,
@@ -343,10 +348,10 @@ def patch_day_activities(
     payload: DayActivitiesUpdateRequest,
     request: Request,
     db: Session = Depends(get_db),  # noqa: B008
-    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+    scope: ActorScope = Depends(get_actor_scope),  # noqa: B008
 ) -> TripPlanDetailResponse:
     """Update a single day's activities, verify grounding, and recompute INR Decimal totals."""
-    plan_row = get_owned_plan(db, plan_id, current_session.id)
+    plan_row = get_owned_plan(db, plan_id, scope.session_id, user_id=scope.user_id)
     catalog = _resolve_catalog(request, plan_row.origin_city_id, plan_row.destination_city_id)
     return update_day_activities(
         db=db,
@@ -367,10 +372,10 @@ def patch_plan_transport(
     payload: TransportSwitchRequest,
     request: Request,
     db: Session = Depends(get_db),  # noqa: B008
-    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+    scope: ActorScope = Depends(get_actor_scope),  # noqa: B008
 ) -> TripPlanDetailResponse:
     """Switch between ranked valid transport options and recompute INR Decimal totals."""
-    plan_row = get_owned_plan(db, plan_id, current_session.id)
+    plan_row = get_owned_plan(db, plan_id, scope.session_id, user_id=scope.user_id)
     catalog = _resolve_catalog(request, plan_row.origin_city_id, plan_row.destination_city_id)
     return switch_plan_transport(
         db=db,
@@ -390,10 +395,10 @@ def patch_plan_hotel(
     payload: HotelSwitchRequest,
     request: Request,
     db: Session = Depends(get_db),  # noqa: B008
-    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+    scope: ActorScope = Depends(get_actor_scope),  # noqa: B008
 ) -> TripPlanDetailResponse:
     """Switch between grounded hotel options and recompute INR Decimal totals."""
-    plan_row = get_owned_plan(db, plan_id, current_session.id)
+    plan_row = get_owned_plan(db, plan_id, scope.session_id, user_id=scope.user_id)
     catalog = _resolve_catalog(request, plan_row.origin_city_id, plan_row.destination_city_id)
     return switch_plan_hotel(
         db=db,
@@ -414,11 +419,11 @@ def regenerate_single_day(
     request: Request,
     payload: DayRegenerateRequest | None = Body(default=None),  # noqa: B008
     db: Session = Depends(get_db),  # noqa: B008
-    current_session: SessionModel = Depends(get_current_session),  # noqa: B008
+    scope: ActorScope = Depends(get_actor_scope),  # noqa: B008
     settings: Settings = Depends(get_settings),  # noqa: B008
 ) -> TripPlanDetailResponse:
     """Regenerate one day via Itinerary Agent + validator while keeping other days intact."""
-    plan_row = get_owned_plan(db, plan_id, current_session.id)
+    plan_row = get_owned_plan(db, plan_id, scope.session_id, user_id=scope.user_id)
     notes = payload.notes if payload is not None else ""
     try:
         guardrail_res = sanitize_and_validate_input(notes)
