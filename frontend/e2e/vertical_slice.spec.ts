@@ -1,8 +1,18 @@
 import { expect, test } from "@playwright/test";
 
+function futureIsoDate(daysAhead: number): string {
+  const dt = new Date(Date.now() + daysAhead * 86_400_000);
+  const yyyy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 test("Delhi to Jaipur real-pipeline E2E: form, fallback badges, edit, switch, reload, and mobile history delete", async ({
   page,
 }) => {
+  const startDate = futureIsoDate(7);
+  const endDate = futureIsoDate(9);
   await page.goto("/");
 
   // Simplified Navbar & clean consumer Footer checks
@@ -28,8 +38,8 @@ test("Delhi to Jaipur real-pipeline E2E: form, fallback badges, edit, switch, re
   await originInput.fill("Delhi");
   await destInput.fill("Jaipur");
 
-  await page.getByLabel("Start Date").fill("2026-12-10");
-  await page.getByLabel("End Date").fill("2026-12-12");
+  await page.getByLabel("Start Date").fill(startDate);
+  await page.getByLabel("End Date").fill(endDate);
   await page.getByLabel("Travelers").fill("2");
   await page.getByLabel("Total Budget (INR)").fill("25000");
   await page.getByLabel("Preferences / Notes").fill("Heritage forts and palaces");
@@ -97,7 +107,7 @@ test("Delhi to Jaipur real-pipeline E2E: form, fallback badges, edit, switch, re
   const regenerateDay1Btn = page.getByRole("button", { name: "Regenerate Day 1" });
   await expect(regenerateDay1Btn).toBeVisible();
   await regenerateDay1Btn.click();
-  await expect(page.getByRole("heading", { name: /Day 1 · 2026-12-10/i })).toBeVisible({
+  await expect(page.getByRole("heading", { name: new RegExp(`Day 1 · ${startDate}`, "i") })).toBeVisible({
     timeout: 10_000,
   });
 

@@ -354,3 +354,21 @@ export interface DayActivityEditItem {
   end_hour: number;
   activity_note: string;
 }
+
+export interface UserPublic {
+  id: string;
+  email: string;
+  full_name: string;
+  created_at: string;
+}
+
+export interface SignupPayload {
+  full_name: string;
+  email: string;
+  password: string;
+}
+
+export interface LoginPayload {
+  email: string;
+  password: string;
+}

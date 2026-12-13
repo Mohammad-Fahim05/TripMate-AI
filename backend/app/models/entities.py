@@ -13,12 +13,31 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+class UserModel(Base):
+    """Registered user account backed by Argon2 password hashing."""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True, nullable=False)
+    full_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+    sessions: Mapped[list["SessionModel"]] = relationship(back_populates="user")
+
+
 class SessionModel(Base):
-    """Anonymous cookie-backed session mapped 1:1 to LangGraph thread_id."""
+    """Browser cookie-backed session (anonymous or user-linked) mapped to LangGraph thread_id."""
 
     __tablename__ = "sessions"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True
+    )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     csrf_token: Mapped[str] = mapped_column(String(128), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -34,6 +53,7 @@ class SessionModel(Base):
         DateTime(timezone=True), index=True, nullable=False
     )
 
+    user: Mapped["UserModel | None"] = relationship(back_populates="sessions")
     planning_jobs: Mapped[list["PlanningJobModel"]] = relationship(
         back_populates="session", cascade="all, delete-orphan"
     )

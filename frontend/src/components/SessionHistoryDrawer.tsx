@@ -8,6 +8,7 @@ interface SessionHistoryDrawerProps {
   open: boolean;
   plans: TripPlanSummaryItem[];
   activePlanId: string | null;
+  userEmail?: string | null;
   onClose: () => void;
   onSelectPlan: (planId: string) => void;
   onDeleteSession?: () => void;
@@ -20,6 +21,7 @@ export function SessionHistoryDrawer({
   open,
   plans,
   activePlanId,
+  userEmail = null,
   onClose,
   onSelectPlan,
   onDeleteSession,
@@ -55,7 +57,9 @@ export function SessionHistoryDrawer({
           <div>
             <h2 className="text-lg font-bold text-[#38424D]">Session Trip History</h2>
             <p className="text-xs text-[#747E88]">
-              Saved itineraries for your anonymous browser session
+              {userEmail
+                ? `Saved itineraries synced to ${userEmail}`
+                : "Saved itineraries for your anonymous browser session"}
             </p>
           </div>
           <button
