@@ -68,7 +68,15 @@ def test_vertical_slice_arbitrary_city_and_nl_prompt_persists_plan_and_checkpoin
         job_data = job_resp.json()
         assert job_data["status"] == "completed"
         assert job_data["progress_percent"] == 100
-        assert len(job_data["events"]) == 4
+        # 5 agents: transport, hotel, food (parallel) -> itinerary -> final_response
+        assert len(job_data["events"]) == 5
+        assert {e["agent_name"] for e in job_data["events"]} == {
+            "transport",
+            "hotel",
+            "food",
+            "itinerary",
+            "final_response",
+        }
         plan_id = str(job_data["plan_id"])
 
         plan_resp = client_a.get(f"/api/v1/plans/{plan_id}")
@@ -131,7 +139,7 @@ def test_vertical_slice_arbitrary_city_and_nl_prompt_persists_plan_and_checkpoin
 
         with app.state.session_factory() as db:
             assert db.query(TripPlanModel).filter_by(id=plan_id, session_id=session_a).count() == 1
-            assert db.query(AgentEventModel).filter_by(job_id=job_id).count() == 4
+            assert db.query(AgentEventModel).filter_by(job_id=job_id).count() == 5
 
         checkpoint = app.state.checkpointer.get(
             app.state.checkpointer_manager.thread_config(session_a)

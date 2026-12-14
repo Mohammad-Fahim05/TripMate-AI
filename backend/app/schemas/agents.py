@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.catalog import Provenance
-from app.schemas.trip import BudgetSummary, ProvenanceKind, StayTier
+from app.schemas.trip import BudgetSummary, DietaryTag, ProvenanceKind, StayTier
 from app.services.transport_provider import TransportOption
 
 
@@ -79,6 +79,58 @@ class FinalProseOutput(BaseModel):
     travel_tips: list[str] = Field(min_length=1, max_length=6)
     day_strategies: list[DayProseItem] = Field(default_factory=list)
     stop_narratives: list[StopProseItem] = Field(default_factory=list)
+
+
+class FoodSelectionItem(BaseModel):
+    """One restaurant chosen by the Food Agent (record_id must come from candidates)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    record_id: str = Field(min_length=1, max_length=200)
+    note: str = Field(default="", max_length=300)
+
+
+class FoodSelectionOutput(BaseModel):
+    """Strict LLM schema for Food Agent (no LLM-authored venues, prices, or diet claims)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    selections: list[FoodSelectionItem] = Field(min_length=1, max_length=12)
+
+
+FoodStatus = Literal["complete", "partial", "no_matches", "unavailable"]
+
+
+class RestaurantPick(BaseModel):
+    """Grounded restaurant suggestion copied from a Geoapify search result."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    record_id: str
+    name: str
+    cuisine: str = ""
+    address: str
+    latitude: float
+    longitude: float
+    opening_hours_text: str = "hours unverified"
+    dietary_matches: list[DietaryTag] = Field(default_factory=list)
+    note: str
+    source: str
+    retrieved_at: str
+    provenance_kind: ProvenanceKind
+
+
+class FoodRecommendations(BaseModel):
+    """Food Agent result: grounded picks plus an explicit completeness status."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: FoodStatus
+    dietary_preferences: list[DietaryTag] = Field(default_factory=list)
+    picks: list[RestaurantPick] = Field(default_factory=list)
+    target_count: int = Field(ge=0)
+    candidates_considered: int = Field(default=0, ge=0)
+    notices: list[str] = Field(default_factory=list)
 
 
 class RankedTransportOption(BaseModel):
@@ -250,3 +302,4 @@ class FinalTripPlanPayload(BaseModel):
     data_notices: list[str] = Field(default_factory=list)
     weather_available: bool = False
     provenance_summary: dict[str, Provenance]
+    food: FoodRecommendations | None = None

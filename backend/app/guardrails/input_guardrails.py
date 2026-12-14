@@ -2,6 +2,7 @@
 
 import logging
 import re
+import threading
 from dataclasses import dataclass
 
 logger = logging.getLogger("tripmate.guardrails.input")
@@ -93,15 +94,18 @@ class LLMCallBudget:
     def __init__(self, max_calls: int) -> None:
         self.max_calls = max_calls
         self.calls_used = 0
+        # Transport, Hotel and Food agents consume from parallel LangGraph branches.
+        self._lock = threading.Lock()
 
     def consume(self) -> int:
-        if self.calls_used >= self.max_calls:
-            raise InputGuardrailError(
-                code="llm_budget_exceeded",
-                message=f"Exceeded per-job hard cap of {self.max_calls} LLM calls.",
-            )
-        self.calls_used += 1
-        return self.calls_used
+        with self._lock:
+            if self.calls_used >= self.max_calls:
+                raise InputGuardrailError(
+                    code="llm_budget_exceeded",
+                    message=f"Exceeded per-job hard cap of {self.max_calls} LLM calls.",
+                )
+            self.calls_used += 1
+            return self.calls_used
 
 
 def strip_control_chars(text: str) -> str:

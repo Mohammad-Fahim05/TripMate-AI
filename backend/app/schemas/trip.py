@@ -15,6 +15,7 @@ TransportMode = Literal["flight"]
 TransportPreference = Literal["any", "flight"]
 TravelPace = Literal["relaxed", "balanced", "packed"]
 FeasibilityStatus = Literal["feasible", "tight", "insufficient"]
+DietaryTag = Literal["vegetarian", "vegan", "halal", "kosher", "gluten_free"]
 
 
 class TripProfile(BaseModel):
@@ -37,6 +38,7 @@ class TripProfile(BaseModel):
     pace: TravelPace = "balanced"
     continue_anyway: bool = False
     interests: list[str] = Field(default_factory=list)
+    dietary_preferences: list[DietaryTag] = Field(default_factory=list, max_length=5)
 
     @property
     def effective_allowed_modes(self) -> set[TransportMode]:

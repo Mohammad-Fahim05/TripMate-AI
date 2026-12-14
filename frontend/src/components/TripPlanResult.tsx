@@ -33,6 +33,7 @@ import { buildHotelBookingUrl, buildTransportBookingUrl } from "../utils/booking
 import { downloadTripIcs } from "../utils/calendarExport";
 import { formatActivityEntryFee, formatInr } from "../utils/currency";
 import { BudgetBreakdownChart } from "./BudgetBreakdownChart";
+import { FoodRecommendationsCard } from "./FoodRecommendationsCard";
 import { ProvenanceBadge, ProvenanceKindBadge } from "./ProvenanceBadge";
 import { TripMap } from "./TripMap";
 
@@ -1198,6 +1199,8 @@ export function TripPlanResult({ detail }: { detail: TripPlanDetailResponse }) {
           })}
         </div>
       </div>
+
+      <FoodRecommendationsCard food={plan.food} destination={plan.destination_city_name} />
     </section>
   );
 }

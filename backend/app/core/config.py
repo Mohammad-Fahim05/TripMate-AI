@@ -79,7 +79,10 @@ class Settings(BaseSettings):
     geoapify_api_key: str = ""
     open_meteo_base_url: str = "https://api.open-meteo.com/v1/forecast"
     travelpayouts_token: str | None = None
-    max_llm_calls_per_job: int = 12
+    # 12 calls cover the worst case of the four core agents; +1 lets the Food Agent use
+    # the LLM without ever starving them (see build_trip_graph). At 12 it runs rule-based.
+    max_llm_calls_per_job: int = 13
+    food_agent_use_llm: bool = True
     max_tokens_per_job: int = 16_000
     max_daily_tokens: int = 500_000
     llm_request_timeout_seconds: float = 30.0

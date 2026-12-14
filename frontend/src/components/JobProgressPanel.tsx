@@ -8,6 +8,8 @@ const HUMAN_STEP_LABELS: Record<string, string> = {
   transport_and_hotel: "Finding best routes...",
   transport_agent: "Finding best routes...",
   hotel_agent: "Selecting stays...",
+  food: "Finding restaurants that fit your diet...",
+  food_agent: "Finding restaurants that fit your diet...",
   itinerary_agent: "Building daily itinerary...",
   final_response_agent: "Finalizing cost estimate...",
   completed: "Your trip plan is ready",

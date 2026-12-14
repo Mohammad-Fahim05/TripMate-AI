@@ -143,6 +143,8 @@ def create_trip_plan(
         "pace": payload.pace,
         "continue_anyway": effective_continue,
         "interests": payload.preferences,
+        "notes": payload.notes,
+        "dietary_preferences": payload.dietary_preferences,
     }
     gemini_provider = getattr(request.app.state, "gemini_provider", None) or build_gemini_provider(
         settings
@@ -176,6 +178,7 @@ def create_trip_plan(
             geoapify_provider=getattr(request.app.state, "geoapify_provider", None),
             serpapi_provider=getattr(request.app.state, "serpapi_provider", None),
             open_meteo_provider=getattr(request.app.state, "open_meteo_provider", None),
+            dietary_preferences=profile.dietary_preferences,
         )
     except CityNotFoundError as exc:
         raise HTTPException(

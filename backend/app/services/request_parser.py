@@ -13,7 +13,13 @@ from pydantic import ValidationError
 from app.core.decimal_utils import quantize_inr, to_decimal
 from app.providers.gemini import GeminiProvider
 from app.schemas.catalog import TripCatalog
-from app.schemas.trip import TripProfile
+from app.schemas.trip import DietaryTag, TripProfile
+from app.services.dietary import (
+    DietaryPreferenceError,
+    canonical_order,
+    extract_dietary_tags_from_text,
+    normalize_dietary_tags,
+)
 
 REQUIRED_FIELDS = (
     "origin_city",
@@ -226,6 +232,27 @@ def parse_trip_request(
         except ValueError as exc:
             invalid["total_budget_inr"] = str(exc)
 
+    dietary_preferences: list[DietaryTag] = []
+    try:
+        explicit_diet = normalize_dietary_tags(working.get("dietary_preferences"))
+    except DietaryPreferenceError as exc:
+        invalid["dietary_preferences"] = str(exc)
+        explicit_diet = []
+    raw_interest_text = working.get("interests") or working.get("preferences") or []
+    diet_text = " ".join(
+        [
+            str(working.get("prompt") or ""),
+            str(working.get("notes") or ""),
+            *(
+                [str(i) for i in raw_interest_text]
+                if isinstance(raw_interest_text, list)
+                else [str(raw_interest_text)]
+            ),
+        ]
+    )
+    dietary_preferences = canonical_order(
+        [*explicit_diet, *extract_dietary_tags_from_text(diet_text)]
+    )
     if missing or invalid:
         raise RequestParseError(missing_fields=missing, invalid_fields=invalid)
 
@@ -262,6 +289,7 @@ def parse_trip_request(
             pace=working.get("pace", "balanced"),
             continue_anyway=bool(working.get("continue_anyway", False)),
             interests=interests,
+            dietary_preferences=dietary_preferences,
         )
     except ValidationError as exc:
         field_errors = {

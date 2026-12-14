@@ -1,7 +1,8 @@
 import { AlertTriangle, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { ApiClientError } from "../services/api";
-import type { BudgetSummary, TripPlanCreateRequest } from "../types/trip";
+import type { BudgetSummary, DietaryTag, TripPlanCreateRequest } from "../types/trip";
+import { DIETARY_OPTIONS } from "../utils/dietary";
 import { formatInr } from "../utils/currency";
 import { formatUserFriendlyError } from "../utils/errors";
 
@@ -45,7 +46,12 @@ export function TripPlannerForm({
   const [stayTier, setStayTier] = useState<"budget" | "midrange" | "comfort">("budget");
   const [continueAnyway, setContinueAnyway] = useState(false);
   const [preferencesInput, setPreferencesInput] = useState("");
+  const [dietary, setDietary] = useState<DietaryTag[]>([]);
   const [inlineError, setInlineError] = useState<string | null>(null);
+
+  function toggleDietary(tag: DietaryTag) {
+    setDietary((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
+  }
 
   const insufficientBudget = extractInsufficientBudget(submitError);
   const friendlySubmitError =
@@ -72,6 +78,7 @@ export function TripPlannerForm({
         pace: "balanced",
         continue_anyway: forceContinueAnyway,
         notes: "",
+        dietary_preferences: dietary,
       };
     }
 
@@ -93,6 +100,7 @@ export function TripPlannerForm({
       pace: "balanced",
       continue_anyway: forceContinueAnyway,
       notes: preferencesInput.trim(),
+      dietary_preferences: dietary,
     };
   }
 
@@ -317,6 +325,24 @@ export function TripPlannerForm({
           </label>
         </>
       )}
+
+      <fieldset className="mt-4">
+        <legend className="mb-1.5 block text-xs font-semibold text-[#38424D]">
+          Dietary needs (restaurants are filtered strictly)
+        </legend>
+        <div className="flex flex-wrap gap-3">
+          {DIETARY_OPTIONS.map((opt) => (
+            <label key={opt.tag} className="flex items-center gap-1.5 text-xs text-[#38424D]">
+              <input
+                type="checkbox"
+                checked={dietary.includes(opt.tag)}
+                onChange={() => toggleDietary(opt.tag)}
+              />
+              {opt.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
 
       <label className="mt-3 flex items-center gap-2 text-xs text-[#747E88]">
         <input
