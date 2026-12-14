@@ -58,6 +58,7 @@ logger = logging.getLogger("tripmate.planning")
 STEP_PROGRESS_MAP = {
     "transport": 35,
     "hotel": 55,
+    "food": 60,
     "itinerary": 80,
     "final_response": 95,
 }
@@ -143,6 +144,7 @@ def run_planning_job(
                 num_travelers=profile.num_travelers,
                 settings=settings,
                 session_factory=session_factory,
+                dietary_preferences=profile.dietary_preferences,
             )
 
         effective_catalog = (
@@ -180,6 +182,15 @@ def run_planning_job(
             on_event=record_event,
             context_provider=resolved_context_provider,
             day_context=effective_day_context,
+            restaurant_candidates=(
+                resolved_resources.restaurants if resolved_resources is not None else None
+            ),
+            restaurant_search_ok=(
+                resolved_resources.restaurant_search_ok
+                if resolved_resources is not None
+                else False
+            ),
+            food_llm_enabled=settings.food_agent_use_llm,
         )
 
         with session_factory() as finish_db:

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -14,7 +16,12 @@ from app.core.config import Settings
 from app.core.decimal_utils import quantize_inr
 from app.core.errors import CityNotFoundError
 from app.providers.gemini import GeminiProvider
-from app.providers.geoapify import AttractionPlace, GeoapifyProvider, GeocodedCity
+from app.providers.geoapify import (
+    AttractionPlace,
+    GeoapifyProvider,
+    GeocodedCity,
+    RestaurantPlace,
+)
 from app.providers.open_meteo import OpenMeteoProvider, WeatherDay
 from app.providers.serpapi import FlightQuote, HotelQuote, SerpApiProvider
 from app.schemas.catalog import (
@@ -24,9 +31,11 @@ from app.schemas.catalog import (
     RouteRecord,
     TripCatalog,
 )
-from app.schemas.trip import ProvenanceKind, StayTier
+from app.schemas.trip import DietaryTag, ProvenanceKind, StayTier
 from app.services.context_providers import DailyWeatherForecast, DayContextBundle
 from app.services.transport_provider import TransportOption
+
+logger = logging.getLogger("tripmate.provider_pipeline")
 
 _CITY_IATA_HINTS: dict[str, str] = {
     "delhi": "DEL",
@@ -78,6 +87,8 @@ class GroundedTripResources:
     weather_by_date: dict[date, WeatherDay] = field(default_factory=dict)
     attractions: list[AttractionPlace] = field(default_factory=list)
     data_notices: list[str] = field(default_factory=list)
+    restaurants: list[RestaurantPlace] = field(default_factory=list)
+    restaurant_search_ok: bool = False
 
 
 def _city_record_from_geocoded(raw_query: str, geo: GeocodedCity) -> CityRecord:
@@ -250,8 +261,9 @@ def resolve_trip_grounding(
     geoapify_provider: GeoapifyProvider | None = None,
     serpapi_provider: SerpApiProvider | None = None,
     open_meteo_provider: OpenMeteoProvider | None = None,
+    dietary_preferences: Sequence[DietaryTag] = (),
 ) -> GroundedTripResources:
-    """Fetch grounded Geoapify places/routing, SerpApi flights/hotels, and Open-Meteo weather."""
+    """Fetch grounded Geoapify places/routing/restaurants, SerpApi flights/hotels, weather."""
     geoapify = geoapify_provider or GeoapifyProvider(
         api_key=settings.geoapify_api_key,
         data_mode=settings.data_mode,
@@ -311,6 +323,20 @@ def resolve_trip_grounding(
             "Opening hours for some Geoapify attractions are unverified; "
             "confirm gate timings locally."
         )
+
+    restaurants: list[RestaurantPlace] = []
+    restaurant_search_ok = False
+    try:
+        food_result = geoapify.search_restaurants(
+            dest_rec.latitude,
+            dest_rec.longitude,
+            dietary=list(dietary_preferences),
+            limit=20,
+        )
+        restaurants = list(food_result.places)
+        restaurant_search_ok = food_result.search_ok
+    except Exception:  # noqa: BLE001 - optional food search must never block planning
+        logger.warning("restaurant_search_failed", exc_info=True)
 
     flights = serpapi.search_flights(
         origin=origin_rec.name,
@@ -432,6 +458,8 @@ def resolve_trip_grounding(
         weather_by_date=weather_raw,
         attractions=places,
         data_notices=notices,
+        restaurants=restaurants,
+        restaurant_search_ok=restaurant_search_ok,
     )
 
 

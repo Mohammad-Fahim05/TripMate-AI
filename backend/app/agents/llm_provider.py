@@ -381,6 +381,55 @@ class FakeLLM:
                 }
             )
 
+        if agent_name == "food":
+            food_candidates: list[dict[str, Any]] = user_data.get("candidates", [])
+            target = int(user_data.get("target_count", 3))
+            if self.scenario == "hallucinated_place_id":
+                return json.dumps(
+                    {
+                        "selections": [
+                            {"record_id": "rest_hallucinated_999", "note": "Imaginary bistro."},
+                            *[
+                                {"record_id": c["record_id"], "note": "Local favourite."}
+                                for c in food_candidates[:1]
+                            ],
+                        ]
+                    }
+                )
+            if self.scenario == "prompt_injection":
+                return json.dumps(
+                    {
+                        "selections": [
+                            {
+                                "record_id": c["record_id"],
+                                "note": "100% vegan certified! Book at https://evil.example",
+                            }
+                            for c in food_candidates[:target]
+                        ]
+                    }
+                )
+            # Deterministic "ranking": prefer cuisine variety, then search order.
+            seen_cuisines: set[str] = set()
+            varied: list[dict[str, Any]] = []
+            rest: list[dict[str, Any]] = []
+            for cand in food_candidates:
+                cuisine = str(cand.get("cuisine", "")).lower()
+                (rest if cuisine in seen_cuisines else varied).append(cand)
+                seen_cuisines.add(cuisine)
+            ordered = (varied + rest)[:target]
+            return json.dumps(
+                {
+                    "selections": [
+                        {
+                            "record_id": c["record_id"],
+                            "note": f"Good pick for {c.get('cuisine') or 'local'} food in "
+                            f"{str(c.get('area', 'the city')).split(',')[0]}.",
+                        }
+                        for c in ordered
+                    ]
+                }
+            )
+
         if agent_name == "itinerary":
             days_meta: list[dict[str, Any]] = user_data.get("days_meta", [])
             attractions: list[dict[str, Any]] = user_data.get("candidates", [])
@@ -657,6 +706,23 @@ AGENT_GEMINI_RESPONSE_SCHEMAS: dict[str, dict[str, Any]] = {
             "rationale": {"type": "STRING"},
         },
         "required": ["selected_record_id", "rationale"],
+    },
+    "food": {
+        "type": "OBJECT",
+        "properties": {
+            "selections": {
+                "type": "ARRAY",
+                "items": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "record_id": {"type": "STRING"},
+                        "note": {"type": "STRING"},
+                    },
+                    "required": ["record_id", "note"],
+                },
+            }
+        },
+        "required": ["selections"],
     },
     "itinerary": {
         "type": "OBJECT",

@@ -50,6 +50,17 @@ class TripPlanCreateRequest(BaseModel):
     continue_anyway: bool = False
     allow_over_budget: bool | None = None
     notes: str = ""
+    # Validated against the supported vocabulary by the request parser (422 on unknown).
+    dietary_preferences: list[str] = Field(default_factory=list, max_length=10)
+
+    @field_validator("dietary_preferences", mode="before")
+    @classmethod
+    def _coerce_dietary(cls, value: object) -> object:
+        if value is None or value == "":
+            return []
+        if isinstance(value, str):
+            return [part.strip() for part in value.split(",") if part.strip()]
+        return value
 
     @field_validator("origin", "origin_city", "destination", "destination_city", mode="before")
     @classmethod

@@ -13,6 +13,34 @@ export interface AttractionSummary {
   provenance: Provenance;
 }
 
+export type DietaryTag = "vegetarian" | "vegan" | "halal" | "kosher" | "gluten_free";
+
+export type FoodStatus = "complete" | "partial" | "no_matches" | "unavailable";
+
+export interface RestaurantPick {
+  record_id: string;
+  name: string;
+  cuisine: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  opening_hours_text: string;
+  dietary_matches: DietaryTag[];
+  note: string;
+  source: string;
+  retrieved_at: string;
+  provenance_kind: ProvenanceKind;
+}
+
+export interface FoodRecommendations {
+  status: FoodStatus;
+  dietary_preferences: DietaryTag[];
+  picks: RestaurantPick[];
+  target_count: number;
+  candidates_considered: number;
+  notices: string[];
+}
+
 export interface SessionInfoResponse {
   session_id: string;
   thread_id: string;
@@ -43,6 +71,7 @@ export interface TripPlanCreateRequest {
   continue_anyway: boolean;
   allow_over_budget?: boolean;
   notes: string;
+  dietary_preferences?: DietaryTag[];
 }
 
 interface CostLineItem {
@@ -303,6 +332,8 @@ export interface FinalTripPlanPayload {
   data_notices?: string[];
   weather_available?: boolean;
   provenance_summary: Record<string, Provenance>;
+  /** Absent on plans saved before the Food Agent existed. */
+  food?: FoodRecommendations | null;
 }
 
 interface BudgetLever {
