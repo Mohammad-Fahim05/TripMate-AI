@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
+from app.core.logging import redact_secrets
+
 ProviderKey = Literal[
     "gemini",
     "serpapi_flights",
@@ -73,7 +75,7 @@ class ProviderHealthRegistry:
 
     def record_error(self, provider: ProviderKey, reason: str) -> None:
         """Mark provider as degraded on timeout/429/5xx while keeping prior last_success_at."""
-        cleaned = reason.strip()[:240] if reason else "upstream_error"
+        cleaned = redact_secrets(reason.strip())[:240] if reason else "upstream_error"
         with self._lock:
             rec = self._records[provider]
             rec.status = "degraded"
