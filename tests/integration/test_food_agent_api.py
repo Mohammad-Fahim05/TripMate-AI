@@ -235,3 +235,18 @@ def test_tokyo_prompt_still_plans_successfully(client_and_csrf: tuple[TestClient
     assert plan["narrative"]
     assert plan["food"]["dietary_preferences"] == []  # "$1200" must not trigger a diet
     assert plan["food"]["status"] in {"complete", "partial", "no_matches", "unavailable"}
+
+
+def test_repeat_plans_in_one_session_do_not_accumulate_warnings_or_events(
+    client_and_csrf: tuple[TestClient, str],
+) -> None:
+    # session_id is the LangGraph thread, so each new job resumes the same checkpoint.
+    # Reducer fields (warnings, agent_events, llm_calls_used) must start clean per job.
+    client, csrf = client_and_csrf
+    first = _submit_and_fetch(client, csrf, _form())
+    for _ in range(2):
+        again = _submit_and_fetch(client, csrf, _form())
+        warnings = again["plan"]["warnings"]
+        assert warnings == first["plan"]["warnings"]
+        assert len(warnings) == len(set(warnings)), "duplicate warnings leaked across jobs"
+        assert len(again["job"]["events"]) == 5
