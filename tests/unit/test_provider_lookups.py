@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -111,42 +113,81 @@ def test_serpapi_skips_request_for_city_without_airport_code(tmp_path: Path) -> 
 # --------------------------------------------------------------------------- geocoding
 
 
-def test_geocode_biases_to_india_and_uses_fresh_cache_key(tmp_path: Path) -> None:
+def _geo_result(lat: float, lon: float, formatted: str, cc: str) -> dict[str, Any]:
+    return {"lat": lat, "lon": lon, "formatted": formatted, "country_code": cc}
+
+
+def _geocode_with(
+    tmp_path: Path, city: str, answer: Callable[[httpx.QueryParams], list[dict[str, Any]]]
+) -> tuple[Any, list[httpx.QueryParams], Any]:
     seen: list[httpx.QueryParams] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert str(request.url).startswith(GEOAPIFY_GEOCODE_URL)
         seen.append(request.url.params)
-        return httpx.Response(
-            200,
-            json={
-                "results": [
-                    {
-                        "lat": 28.6139,
-                        "lon": 77.2090,
-                        "formatted": "Delhi, India",
-                        "country_code": "in",
-                    }
-                ]
-            },
-        )
+        return httpx.Response(200, json={"results": answer(request.url.params)})
 
     sf = _sf(tmp_path)
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         geo = GeoapifyProvider(
             api_key="k", data_mode="live", session_factory=sf, http_client=client
         )
-        city = geo.geocode_city("Delhi")
+        result = geo.geocode_city(city)
+    return result, seen, sf
 
-    assert seen[0]["bias"] == "countrycode:in"
+
+def test_geocode_tries_indian_city_first_and_uses_fresh_cache_key(tmp_path: Path) -> None:
+    city, seen, sf = _geocode_with(
+        tmp_path, "Delhi", lambda _p: [_geo_result(28.6139, 77.2090, "Delhi, India", "in")]
+    )
+    assert len(seen) == 1
+    assert seen[0]["type"] == "city" and seen[0]["filter"] == "countrycode:in"
     assert city.lat == pytest.approx(28.6139)
 
     from app.models.entities import ProviderCacheEntryModel
 
     with sf() as db:
         keys = {row.cache_key for row in db.query(ProviderCacheEntryModel).all()}
-    assert "geoapify:geocode:v2:delhi" in keys
-    assert "geoapify:geocode:delhi" not in keys  # old entries (e.g. Delhi, Iowa) are bypassed
+    assert keys == {"geoapify:geocode:v3:delhi"}  # v1/v2 entries (Iowa, Philippines) bypassed
+
+
+def test_goa_resolves_to_indian_state_not_philippines_town(tmp_path: Path) -> None:
+    def answer(params: httpx.QueryParams) -> list[dict[str, Any]]:
+        if params.get("filter") == "countrycode:in" and params["type"] == "city":
+            return []  # no Indian *city* called Goa
+        if params.get("filter") == "countrycode:in" and params["type"] == "state":
+            return [_geo_result(15.30, 74.08, "Goa, India", "in")]
+        return [_geo_result(13.70, 123.49, "Goa, Camarines Sur, Philippines", "ph")]
+
+    city, seen, _ = _geocode_with(tmp_path, "goa", answer)
+    assert city.formatted_name == "Goa, India"
+    assert city.country_code == "in"
+    assert [p["type"] for p in seen] == ["city", "state"]
+
+
+def test_foreign_city_falls_back_to_global_search(tmp_path: Path) -> None:
+    def answer(params: httpx.QueryParams) -> list[dict[str, Any]]:
+        if params.get("filter") == "countrycode:in":
+            return []
+        return [_geo_result(47.02, 7.75, "Zermatt, Switzerland", "ch")]
+
+    city, seen, _ = _geocode_with(tmp_path, "Zermatt", answer)
+    assert city.country_code == "ch"
+    assert len(seen) == 3 and "filter" not in seen[2]
+
+
+def test_known_foreign_destination_skips_india_first(tmp_path: Path) -> None:
+    # Bali is also a town in Rajasthan; a traveler typing "Bali" means Indonesia.
+    city, seen, _ = _geocode_with(
+        tmp_path, "Bali", lambda _p: [_geo_result(-8.65, 115.22, "Bali, Indonesia", "id")]
+    )
+    assert len(seen) == 1 and "filter" not in seen[0]
+    assert city.country_code == "id"
+
+
+def test_geocode_raises_when_nothing_found(tmp_path: Path) -> None:
+    with pytest.raises(LookupError):
+        _geocode_with(tmp_path, "Nowhereville", lambda _p: [])
 
 
 # --------------------------------------------------------------------------- redaction

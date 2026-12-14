@@ -8,8 +8,7 @@ no known code, and callers must not invent one.
 
 from __future__ import annotations
 
-CITY_AIRPORT_CODES: dict[str, str] = {
-    # India
+INDIA_CITY_AIRPORT_CODES: dict[str, str] = {
     "delhi": "DEL",
     "new delhi": "DEL",
     "mumbai": "BOM",
@@ -54,7 +53,9 @@ CITY_AIRPORT_CODES: dict[str, str] = {
     "raipur": "RPR",
     "ranchi": "IXR",
     "port blair": "IXZ",
-    # International
+}
+
+INTERNATIONAL_CITY_AIRPORT_CODES: dict[str, str] = {
     "tokyo": "HND,NRT",
     "osaka": "KIX",
     "seoul": "ICN",
@@ -85,6 +86,17 @@ CITY_AIRPORT_CODES: dict[str, str] = {
     "san francisco": "SFO",
     "toronto": "YYZ",
 }
+
+CITY_AIRPORT_CODES: dict[str, str] = {
+    **INDIA_CITY_AIRPORT_CODES,
+    **INTERNATIONAL_CITY_AIRPORT_CODES,
+}
+
+
+def is_known_international_city(value: str) -> bool:
+    """True for well-known foreign destinations (e.g. Bali, Male) that share names with
+    small Indian places and so must not be resolved India-first."""
+    return value.strip().lower() in INTERNATIONAL_CITY_AIRPORT_CODES
 
 
 def airport_codes_for(value: str) -> str | None:
