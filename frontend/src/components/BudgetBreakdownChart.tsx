@@ -11,19 +11,41 @@ interface BudgetBreakdownChartProps {
 
 const SLICE_COLORS = ["#EEC41E", "#38424D", "#5D6B7A", "#D9B115"];
 
-function formatBudgetVariance(budget: BudgetSummary): { label: string; isOver: boolean } {
+type VarianceTone = "over" | "under" | "unknown";
+
+function formatBudgetVariance(budget: BudgetSummary): { label: string; tone: VarianceTone } {
   const rawDiff = budget.difference_inr.trim();
   const isOver = rawDiff.startsWith("-") && Number(rawDiff) < 0;
   if (isOver) {
+    // Over budget even counting only the priced items, so this holds regardless.
     const absAmount = rawDiff.slice(1);
     return {
       label: `${formatInr(absAmount)} over your ${formatInr(budget.requested_budget_inr)} budget`,
-      isOver: true,
+      tone: "over",
+    };
+  }
+  // An unpriced flight or stay counts as ₹0 in the subtotal, so "under budget" would
+  // be a false reassurance (e.g. "₹25,000 under" with nothing priced at all).
+  const unpriced = (budget.breakdown.line_items ?? []).filter(
+    (item) =>
+      (item.key === "transport" || item.key === "hotel") && item.provenance_kind === "UNAVAILABLE"
+  );
+  if (unpriced.length > 0) {
+    const what =
+      unpriced.length === 2
+        ? "flight and stay prices"
+        : unpriced[0].key === "transport"
+          ? "the flight price"
+          : "the stay price";
+    const target = formatInr(budget.requested_budget_inr);
+    return {
+      label: `Can't compare with your ${target} budget yet — ${what} unavailable`,
+      tone: "unknown",
     };
   }
   return {
     label: `${formatInr(rawDiff)} under your ${formatInr(budget.requested_budget_inr)} budget`,
-    isOver: false,
+    tone: "under",
   };
 }
 
@@ -205,7 +227,11 @@ export function BudgetBreakdownChart({ budget, entryFeesInr }: BudgetBreakdownCh
               <p className="text-[11px] font-medium text-[#747E88]">Budget Comparison</p>
               <p
                 className={`mt-1 text-xs font-bold leading-snug ${
-                  variance.isOver ? "text-rose-700" : "text-emerald-700"
+                  variance.tone === "over"
+                    ? "text-rose-700"
+                    : variance.tone === "unknown"
+                      ? "text-amber-700"
+                      : "text-emerald-700"
                 }`}
               >
                 {variance.label}

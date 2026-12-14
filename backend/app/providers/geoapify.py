@@ -13,6 +13,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.airports import is_known_international_city
 from app.core.decimal_utils import quantize_inr
 from app.core.provider_health import acquire_outbound_slot, get_provider_health_registry
 from app.guardrails.input_guardrails import sanitize_external_place_text
@@ -185,9 +186,9 @@ class GeoapifyProvider:
             raise ValueError("City name cannot be empty.")
 
         slug = re.sub(r"[^a-z0-9]+", "_", cleaned.lower()).strip("_")
-        # v2: results are now biased toward India; v1 entries may hold a same-named
-        # foreign town (e.g. "Delhi" -> Delhi, Iowa) and must not be reused.
-        cache_key = f"geoapify:geocode:v2:{slug}"
+        # v3: lookups are India-first (city, then state); older entries may hold a
+        # same-named foreign place ("Delhi" -> Iowa, "Goa" -> Philippines).
+        cache_key = f"geoapify:geocode:v3:{slug}"
         cached = read_provider_cache(self._session_factory, cache_key, allow_expired=False)
         if cached is not None and isinstance(cached.payload, dict):
             return GeocodedCity.model_validate({**cached.payload, "provenance_kind": "CACHED_API"})
@@ -208,23 +209,34 @@ class GeoapifyProvider:
         if not self._api_key and self._http_client is None:
             raise ValueError("GEOAPIFY_API_KEY is required when DATA_MODE=live.")
 
-        payload = self._get_json(
-            GEOAPIFY_GEOCODE_URL,
-            params={
-                "text": cleaned,
-                "type": "city",
-                "format": "json",
-                "limit": "1",
-                # Prefer Indian matches for ambiguous names; foreign cities still resolve.
-                "bias": "countrycode:in",
-                "apiKey": self._api_key or "test-key",
-            },
-        )
-        results = payload.get("results") if isinstance(payload, dict) else None
-        if not isinstance(results, list) or not results:
+        # India-first: an Indian city, then an Indian state/territory (Goa is a state,
+        # not a city, so a city-only search finds Goa in the Philippines), then
+        # anywhere. Known foreign destinations (Bali, Male...) skip straight to global.
+        attempts: list[dict[str, str]] = []
+        if not is_known_international_city(cleaned):
+            attempts.append({"type": "city", "filter": "countrycode:in"})
+            attempts.append({"type": "state", "filter": "countrycode:in"})
+        attempts.append({"type": "city", "bias": "countrycode:in"})
+
+        first: dict[str, Any] | None = None
+        for extra in attempts:
+            payload = self._get_json(
+                GEOAPIFY_GEOCODE_URL,
+                params={
+                    "text": cleaned,
+                    "format": "json",
+                    "limit": "1",
+                    **extra,
+                    "apiKey": self._api_key or "test-key",
+                },
+            )
+            results = payload.get("results") if isinstance(payload, dict) else None
+            if isinstance(results, list) and results and isinstance(results[0], dict):
+                first = results[0]
+                break
+        if first is None:
             raise LookupError(f"Geoapify could not geocode city '{cleaned}'.")
 
-        first = results[0]
         lat = float(first["lat"])
         lng = float(first["lon"])
         formatted = sanitize_external_place_text(
