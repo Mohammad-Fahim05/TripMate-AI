@@ -16,6 +16,7 @@ from typing import Annotated, Any, TypedDict
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Overwrite
 
 from app.agents.llm_provider import LLMClient
 from app.guardrails.input_guardrails import (
@@ -986,8 +987,18 @@ def execute_trip_planning_graph(
         "llm_calls_used": 0,
     }
 
+    # The checkpointer thread is the session (session_id == thread_id), so later plans
+    # in the same session resume that thread. Overwrite the accumulating reducer fields
+    # so each job starts clean instead of inheriting the previous job's warnings,
+    # agent events and LLM call count.
+    graph_input: dict[str, Any] = {
+        **initial_state,
+        "warnings": Overwrite(initial_state["warnings"]),
+        "agent_events": Overwrite([]),
+        "llm_calls_used": Overwrite(0),
+    }
     config: RunnableConfig = {"configurable": {"thread_id": session_id}}
-    result_state: dict[str, Any] = graph.invoke(initial_state, config=config)
+    result_state: dict[str, Any] = graph.invoke(graph_input, config=config)
     final_plan = FinalTripPlanPayload.model_validate(result_state["final_plan"])
     events = list(result_state.get("agent_events", []))
     return final_plan, events
