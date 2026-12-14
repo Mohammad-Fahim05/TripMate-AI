@@ -3,6 +3,7 @@
 import contextvars
 import json
 import logging
+import re
 import sys
 from datetime import UTC, datetime
 from typing import Any
@@ -10,6 +11,18 @@ from typing import Any
 request_id_ctx: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "request_id", default=None
 )
+
+
+# Provider URLs carry credentials as query params (SerpApi ``api_key``, Geoapify ``apiKey``);
+# httpx error messages and request logs include the full URL.
+_SECRET_QUERY_PARAM = re.compile(
+    r"(?i)\b(api_?key|access_token|token|key)=([^&\s'\"\\]+)"
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Mask credential query-string values such as ``api_key=...`` in free text."""
+    return _SECRET_QUERY_PARAM.sub(r"\1=[REDACTED]", text)
 
 
 class RequestIDFilter(logging.Filter):
@@ -40,7 +53,7 @@ class JsonLogFormatter(logging.Formatter):
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
 
-        return json.dumps(payload, default=str)
+        return redact_secrets(json.dumps(payload, default=str))
 
 
 def configure_logging(log_level: str = "INFO") -> None:
@@ -55,6 +68,10 @@ def configure_logging(log_level: str = "INFO") -> None:
     root_logger.addFilter(RequestIDFilter())
     root_logger.addHandler(handler)
     root_logger.setLevel(level)
+
+    # httpx/httpcore log every request URL at INFO, credentials included; keep warnings only.
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(max(level, logging.WARNING))
 
     for logger_name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
         uv_logger = logging.getLogger(logger_name)

@@ -185,7 +185,9 @@ class GeoapifyProvider:
             raise ValueError("City name cannot be empty.")
 
         slug = re.sub(r"[^a-z0-9]+", "_", cleaned.lower()).strip("_")
-        cache_key = f"geoapify:geocode:{slug}"
+        # v2: results are now biased toward India; v1 entries may hold a same-named
+        # foreign town (e.g. "Delhi" -> Delhi, Iowa) and must not be reused.
+        cache_key = f"geoapify:geocode:v2:{slug}"
         cached = read_provider_cache(self._session_factory, cache_key, allow_expired=False)
         if cached is not None and isinstance(cached.payload, dict):
             return GeocodedCity.model_validate({**cached.payload, "provenance_kind": "CACHED_API"})
@@ -213,6 +215,8 @@ class GeoapifyProvider:
                 "type": "city",
                 "format": "json",
                 "limit": "1",
+                # Prefer Indian matches for ambiguous names; foreign cities still resolve.
+                "bias": "countrycode:in",
                 "apiKey": self._api_key or "test-key",
             },
         )

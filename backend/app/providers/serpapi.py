@@ -13,6 +13,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.airports import airport_codes_for
 from app.core.decimal_utils import quantize_inr
 from app.core.provider_health import acquire_outbound_slot, get_provider_health_registry
 from app.providers._cache import (
@@ -29,28 +30,6 @@ SERPAPI_SEARCH_URL = "https://serpapi.com/search.json"
 SERPAPI_CACHE_TTL = timedelta(hours=6)
 SERPAPI_MONTHLY_HARD_LIMIT = 240
 SERPAPI_MONTHLY_PLAN_LIMIT = 250
-
-_INDIAN_CITY_IATA: dict[str, str] = {
-    "delhi": "DEL",
-    "new delhi": "DEL",
-    "mumbai": "BOM",
-    "bengaluru": "BLR",
-    "bangalore": "BLR",
-    "chennai": "MAA",
-    "kolkata": "CCU",
-    "hyderabad": "HYD",
-    "jaipur": "JAI",
-    "goa": "GOI",
-    "kochi": "COK",
-    "jodhpur": "JDH",
-    "udaipur": "UDR",
-    "varanasi": "VNS",
-    "amritsar": "ATQ",
-    "srinagar": "SXR",
-    "leh": "IXL",
-    "pune": "PNQ",
-    "ahmedabad": "AMD",
-}
 
 
 class FlightQuote(BaseModel):
@@ -90,11 +69,6 @@ class HotelQuote(BaseModel):
     provenance_kind: Literal["LIVE_API", "CACHED_API"] = "LIVE_API"
 
 
-def _resolve_iata_or_query(value: str) -> str:
-    cleaned = value.strip()
-    if len(cleaned) == 3 and cleaned.isalpha():
-        return cleaned.upper()
-    return _INDIAN_CITY_IATA.get(cleaned.lower(), cleaned)
 
 
 def _to_decimal_or_none(raw: Any) -> Decimal | None:
@@ -175,8 +149,19 @@ class SerpApiProvider:
     ) -> list[FlightQuote]:
         """Search SerpApi google_flights with 6h SQLite cache, 240/250 quota, & fixture mode."""
         self.last_notice = None
-        dep_id = _resolve_iata_or_query(origin)
-        arr_id = _resolve_iata_or_query(destination)
+        dep_code = airport_codes_for(origin)
+        arr_code = airport_codes_for(destination)
+        if self._data_mode != "fixture" or self._http_client is not None:
+            unknown = [c for c, code in ((origin, dep_code), (destination, arr_code)) if not code]
+            if unknown:
+                # Google Flights rejects free-text city names (HTTP 400); don't spend quota.
+                self.last_notice = (
+                    f"No airport code is known for {', '.join(unknown)}; "
+                    "flight quotes unavailable. Check live fares externally."
+                )
+                return []
+        dep_id = dep_code or origin.strip()
+        arr_id = arr_code or destination.strip()
         cache_key = (
             f"serpapi:flights:{dep_id}:{arr_id}:{outbound_date}:{return_date}:{adults}:{currency}"
         )

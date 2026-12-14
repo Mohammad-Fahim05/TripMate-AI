@@ -12,6 +12,7 @@ from typing import Literal
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.airports import primary_airport_code
 from app.core.config import Settings
 from app.core.decimal_utils import quantize_inr
 from app.core.errors import CityNotFoundError
@@ -37,39 +38,23 @@ from app.services.transport_provider import TransportOption
 
 logger = logging.getLogger("tripmate.provider_pipeline")
 
-_CITY_IATA_HINTS: dict[str, str] = {
-    "delhi": "DEL",
-    "new delhi": "DEL",
-    "mumbai": "BOM",
-    "bengaluru": "BLR",
-    "bangalore": "BLR",
-    "chennai": "MAA",
-    "kolkata": "CCU",
-    "hyderabad": "HYD",
-    "jaipur": "JAI",
-    "goa": "GOI",
-    "kochi": "COK",
-    "jodhpur": "JDH",
-    "udaipur": "UDR",
-    "varanasi": "VNS",
-    "amritsar": "ATQ",
-    "srinagar": "SXR",
-    "leh": "IXL",
-    "pune": "PNQ",
-    "ahmedabad": "AMD",
-}
-
 
 def _slugify(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", value.strip().lower()).strip("_") or "city"
 
 
 def _iata_for(city_name: str, slug: str) -> str:
-    cleaned = city_name.strip().lower()
-    if cleaned in _CITY_IATA_HINTS:
-        return _CITY_IATA_HINTS[cleaned]
-    letters = re.sub(r"[^a-z]", "", slug.upper())
-    return (letters[:3] or "IND").ljust(3, "X")
+    known = primary_airport_code(city_name)
+    if known:
+        return known
+    # Placeholder only (CityRecord needs a non-empty code); never shown as a real airport.
+    letters = re.sub(r"[^A-Z]", "", slug.upper())
+    return (letters[:3] or "XXX").ljust(3, "X")
+
+
+def _estimated_flight_minutes(distance_km: Decimal) -> int:
+    """Rough block time for display when no live schedule exists: ~800 km/h plus 45 min."""
+    return max(60, int(round(float(distance_km) / 800.0 * 60.0)) + 45)
 
 
 def _extract_short_city(formatted_name: str, raw_query: str) -> str:
@@ -364,13 +349,10 @@ def resolve_trip_grounding(
             TransportOption(
                 record_id=f"flight_unavailable_{origin_rec.city_id}_{dest_rec.city_id}",
                 mode="flight",
-                label=(
-                    f"Flights ({origin_rec.airport_iata} -> {dest_rec.airport_iata}) "
-                    "— Price Unavailable"
-                ),
+                label=f"Flights ({origin_rec.name} -> {dest_rec.name}) — Price Unavailable",
                 origin_city_id=origin_rec.city_id,
                 destination_city_id=dest_rec.city_id,
-                duration_minutes=120,
+                duration_minutes=_estimated_flight_minutes(route_dist.distance_km),
                 one_way_group_fare_inr=Decimal("0.00"),
                 round_trip_group_fare_inr=Decimal("0.00"),
                 schedule_provenance="ESTIMATE",
